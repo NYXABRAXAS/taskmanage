@@ -1,0 +1,25 @@
+# dependencies / build output
+node_modules/
+client/dist/
+api/bin/
+api/obj/
+publish/
+# runtime data and secrets (attachments, logs, auto-generated session key)
+api/App_Data/
+api/uploads/
+api/logs/
+api/.dev-jwt-secret
+*.key
+appsettings.*.local.json
+.env
+# packages and local tooling
+*.zip
+.claude/
+# old Node.js/PostgreSQL version (superseded by api/)
+server/
+/package.json
+/package-lock.json
+# misc
+*.log
+.DS_Store
+Thumbs.db
