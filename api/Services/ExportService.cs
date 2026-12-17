@@ -469,7 +469,10 @@ public sealed class Pdf
         Y += 6;
     }
 
-    public IResult Send(string filename)
+    public IResult Send(string filename) => Results.File(Bytes(), "application/pdf", filename);
+
+    /// <summary>Finishes the document (page footers) and returns the PDF file content.</summary>
+    public byte[] Bytes()
     {
         g.Dispose();
         var count = doc.PageCount;
@@ -485,6 +488,6 @@ public sealed class Pdf
         using var ms = new MemoryStream();
         doc.Save(ms, false);
         doc.Dispose();
-        return Results.File(ms.ToArray(), "application/pdf", filename);
+        return ms.ToArray();
     }
 }

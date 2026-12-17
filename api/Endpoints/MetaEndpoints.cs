@@ -299,8 +299,8 @@ public static class MetaEndpoints
                 case "deadlineReminderDays": o.Add((k, b.Int(k, true, 0, 30)!.Value)); break;
                 case "staleUpdateDays": o.Add((k, b.Int(k, true, 1, 60)!.Value)); break;
                 case "maxUpdateBackdateDays": o.Add((k, b.Int(k, true, 0, 30)!.Value)); break;
-                case "dailySummaryTime":
-                    var t = b.Str(k, true)!; if (!Regex.IsMatch(t, @"^\d{2}:\d{2}$")) Fail("Invalid time");
+                case "dailySummaryTime": case "emailReportTime":
+                    var t = b.Str(k, true)!; if (!Regex.IsMatch(t, @"^([01]\d|2[0-3]):[0-5]\d$")) Fail("Invalid time");
                     o.Add((k, t)); break;
                 case "whatsappManagementNumber":
                     var n = b.Str(k) ?? ""; if (!Regex.IsMatch(n, @"^\+?[0-9]{0,15}$")) Fail("Number must be digits with country code, e.g. 919876543210");
@@ -308,7 +308,9 @@ public static class MetaEndpoints
                 case "whatsappGroupLink":
                     var l = b.Str(k) ?? ""; if (l != "" && !l.StartsWith("https://chat.whatsapp.com/")) Fail("Group link must start with https://chat.whatsapp.com/");
                     o.Add((k, l)); break;
-                case "whatsappBusinessEnabled": case "allowEmployeeManualTime": case "manualTimeNeedsApproval":
+                case "emailReportToIds": case "emailReportCcIds":
+                    o.Add((k, b.IntList(k).Distinct().Take(50).ToList())); break;
+                case "whatsappBusinessEnabled": case "allowEmployeeManualTime": case "manualTimeNeedsApproval": case "emailReportEnabled":
                     o.Add((k, b.Bool(k, true)!.Value)); break;
             }
         }

@@ -2,7 +2,7 @@ namespace ProHorizon.TaskPortal.Services;
 
 /// <summary>
 /// Background jobs (app time zone): overdue / due-soon every 15 min, recurring tasks at 00:05, stale-task alerts at 11:00 and 16:00 Mon–Sat,
-/// daily summaries at the configured time (working days). Runs recurring + overdue once at start-up. Disable with App:DisableScheduler=true.
+/// daily summaries at the configured time (working days), the Daily Task Report e-mail at its configured time. Runs recurring + overdue once at start-up. Disable with App:DisableScheduler=true.
 /// </summary>
 public sealed class Scheduler(IServiceScopeFactory scopes, ILogger<Scheduler> log) : BackgroundService
 {
@@ -24,6 +24,7 @@ public sealed class Scheduler(IServiceScopeFactory scopes, ILogger<Scheduler> lo
             if (lastRecurring != today && now.TimeOfDay >= new TimeSpan(0, 5, 0)) { lastRecurring = today; await Safe("recurring", RunRecurring); }
             var staleSlot = $"{today} {now.Hour}";
             if (now.DayOfWeek != DayOfWeek.Sunday && (now.Hour == 11 || now.Hour == 16) && now.Minute < 5 && lastStale != staleSlot) { lastStale = staleSlot; await Safe("stale", RunStale); }
+            await Safe("email-report", async db => await DailyReportMailer.RunIfDue(db, log));
             await Safe("summary", async db =>
             {
                 var s = await Cfg.Get(db);

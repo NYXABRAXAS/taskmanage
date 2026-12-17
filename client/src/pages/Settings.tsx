@@ -1,13 +1,13 @@
 import { useEffect, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import toast from 'react-hot-toast';
-import { Settings as SettingsIcon, Plus, Trash2, Upload, CheckCircle2, AlertTriangle, Save } from 'lucide-react';
+import { Settings as SettingsIcon, Plus, Trash2, Upload, CheckCircle2, AlertTriangle, Save, Mail, Send } from 'lucide-react';
 import { api } from '../lib/api';
 import { useAuth } from '../context/AuthContext';
-import { Card, PageHeader, Loading, Empty, Badge, Tabs, Field, Modal, StatusBadge, confirmDialog, useLookups, useDirectory, cx } from '../components/ui';
+import { Card, PageHeader, Loading, Empty, Badge, Tabs, Field, Modal, StatusBadge, confirmDialog, useLookups, useDirectory, UserPicker, cx } from '../components/ui';
 import { fmtDate, fmtDateTime, PRIORITY_META, todayIST } from '../lib/format';
 
-type T = 'general' | 'whatsapp' | 'holidays' | 'statuses' | 'masters' | 'templates' | 'recurring' | 'import';
+type T = 'general' | 'whatsapp' | 'email' | 'holidays' | 'statuses' | 'masters' | 'templates' | 'recurring' | 'import';
 const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const err = (e: any) => toast.error(e?.message || 'Something went wrong');
 
@@ -17,10 +17,11 @@ export default function Settings() {
     <div>
       <PageHeader icon={<SettingsIcon className="h-5 w-5" />} title="Settings" subtitle="Company configuration, working calendar, statuses, masters, templates and Excel import." />
       <Tabs value={tab} onChange={setTab} className="mb-4" tabs={[
-        { value: 'general', label: 'General' }, { value: 'whatsapp', label: 'WhatsApp' }, { value: 'holidays', label: 'Holidays' }, { value: 'statuses', label: 'Statuses' },
+        { value: 'general', label: 'General' }, { value: 'whatsapp', label: 'WhatsApp' }, { value: 'email', label: 'Email report' }, { value: 'holidays', label: 'Holidays' }, { value: 'statuses', label: 'Statuses' },
         { value: 'masters', label: 'Departments & projects' }, { value: 'templates', label: 'Templates' }, { value: 'recurring', label: 'Recurring tasks' }, { value: 'import', label: 'Excel import' },
       ]} />
       {(tab === 'general' || tab === 'whatsapp') && <GeneralSettings section={tab} />}
+      {tab === 'email' && <EmailReport />}
       {tab === 'holidays' && <Holidays />}
       {tab === 'statuses' && <Statuses />}
       {tab === 'masters' && <Masters />}
@@ -390,6 +391,71 @@ function ExcelImport() {
                 <td className="td text-xs text-slate-600">{b.summary ? `${b.summary.created} created · ${b.summary.skippedDuplicates} duplicates skipped` : '—'}</td></tr>
             ))}</tbody></table>
         )}
+      </Card>
+    </div>
+  );
+}
+
+/* ---------------- scheduled daily report e-mail ---------------- */
+function EmailReport() {
+  const qc = useQueryClient();
+  const { data, isLoading } = useQuery<any>({ queryKey: ['settings'], queryFn: () => api.get('/meta/settings') });
+  const { data: st, refetch } = useQuery<any>({ queryKey: ['email-report'], queryFn: () => api.get('/meta/email-report') });
+  const [f, setF] = useState<any>(null); const [busy, setBusy] = useState(''); const [testTo, setTestTo] = useState('');
+  useEffect(() => { if (data) setF({ emailReportEnabled: data.emailReportEnabled, emailReportTime: data.emailReportTime, emailReportToIds: data.emailReportToIds || [], emailReportCcIds: data.emailReportCcIds || [] }); }, [data]);
+  if (isLoading || !f) return <Loading />;
+  const set = (k: string, v: any) => setF({ ...f, [k]: v });
+  const save = async () => {
+    if (f.emailReportEnabled && f.emailReportToIds.length + f.emailReportCcIds.length === 0) { toast.error('Choose at least one recipient'); return; }
+    setBusy('save');
+    try { const s = await api.put('/meta/settings', f); qc.setQueryData(['settings'], s); await refetch(); toast.success('Email report settings saved'); } catch (e) { err(e); } finally { setBusy(''); }
+  };
+  const test = async () => {
+    setBusy('test');
+    try { await api.post('/meta/email-report/test', { to: testTo }); toast.success(`Test e-mail sent to ${testTo}`); } catch (e) { err(e); } finally { setBusy(''); }
+  };
+  const sendNow = async () => {
+    if (!(await confirmDialog({ title: "Send today's report now?", message: 'The Daily Task Report goes to all recipients now and counts as today\'s report (the scheduled e-mail will not be sent again today).', confirmText: 'Send now' })).ok) return;
+    setBusy('now');
+    try { const r: any = await api.post('/meta/email-report/send-now'); toast.success(`Report sent to ${r.recipients} recipient(s)`); await refetch(); } catch (e) { err(e); await refetch(); } finally { setBusy(''); }
+  };
+  const last = st?.last;
+  return (
+    <div className="space-y-4">
+      {st && !st.configured && (
+        <div className="flex items-start gap-2 rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-800"><AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+          <span><b>E-mail sending is not set up on the server yet.</b> {st.problem} Add the e-mail settings in the hosting environment (see RENDER-AZURE-GUIDE.md), then refresh this page.</span></div>
+      )}
+      <Card title="Daily Task Report by e-mail" subtitle="Every working day at the chosen time, the complete Daily Task Report (summary in the e-mail, full report attached as PDF) is e-mailed to the recipients below. Weekends and holidays are skipped."
+        actions={<button className="btn-primary" disabled={!!busy} onClick={save}><Save className="h-4 w-4" />Save</button>}>
+        <div className="grid gap-4 md:grid-cols-2">
+          <label className="flex items-start gap-2 text-sm md:col-span-2"><input type="checkbox" className="mt-0.5 h-4 w-4 rounded border-slate-300 text-brand-600" checked={!!f.emailReportEnabled} onChange={(e) => set('emailReportEnabled', e.target.checked)} />
+            <span><span className="font-medium text-slate-800">Send the daily report automatically</span><span className="block text-xs text-slate-500">Turn off to pause the e-mails without losing the settings.</span></span></label>
+          <Field label="Send time (India time)" hint="The report covers the same day, so choose a time after the team submits daily updates."><input type="time" className="input" value={f.emailReportTime} onChange={(e) => set('emailReportTime', e.target.value)} /></Field>
+          <div />
+          <Field label="To" hint="Main recipient(s), e.g. Ganesh Sir"><UserPicker multiple value={f.emailReportToIds} onChange={(v) => set('emailReportToIds', v)} placeholder="Choose recipients" /></Field>
+          <Field label="CC" hint="Copied recipients, e.g. the whole team"><UserPicker multiple value={f.emailReportCcIds} exclude={f.emailReportToIds} onChange={(v) => set('emailReportCcIds', v)} placeholder="Optional" /></Field>
+        </div>
+        {st?.missingEmail?.length > 0 && (
+          <p className="mt-3 rounded-lg bg-red-50 p-2 text-xs text-red-700">No valid e-mail address for: <b>{st.missingEmail.join(', ')}</b>. They will not receive the report – add their e-mail in User Management.</p>
+        )}
+      </Card>
+      <Card title="Status & test">
+        <div className="grid gap-4 md:grid-cols-2">
+          <div className="space-y-1 text-sm">
+            <div><span className="text-slate-500">Sending through:</span> <b>{st?.provider || '—'}</b>{st?.fromAddress ? <> from <b>{st.fromAddress}</b></> : null}</div>
+            <div><span className="text-slate-500">Saved recipients:</span> {st ? `${st.to.length} in To, ${st.cc.length} in CC` : '—'}</div>
+            <div><span className="text-slate-500">Last e-mail:</span>{' '}
+              {last ? <>{last.ok ? <Badge tone="green">Sent</Badge> : <Badge tone="red">Failed</Badge>} {fmtDateTime(last.at)} · {last.kind === 'MANUAL' ? 'sent manually' : 'scheduled'}{last.message ? <span className="block text-xs text-slate-500">{last.message}</span> : null}</> : 'none yet'}</div>
+          </div>
+          <div className="space-y-3">
+            <Field label="Send a test to one address" hint="Today's report, marked [TEST]. Only this address receives it.">
+              <div className="flex gap-2"><input className="input" type="email" placeholder="name@horizonprodata.com" value={testTo} onChange={(e) => setTestTo(e.target.value)} />
+                <button className="btn-secondary whitespace-nowrap" disabled={!!busy || !testTo || !st?.configured} onClick={test}><Mail className="h-4 w-4" />{busy === 'test' ? 'Sending…' : 'Send test'}</button></div>
+            </Field>
+            <button className="btn-secondary" disabled={!!busy || !st?.configured} onClick={sendNow}><Send className="h-4 w-4" />{busy === 'now' ? 'Sending…' : "Send today's report now"}</button>
+          </div>
+        </div>
       </Card>
     </div>
   );

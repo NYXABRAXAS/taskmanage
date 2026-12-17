@@ -60,6 +60,45 @@ You don't need to run any SQL. The portal creates its tables, master data and us
 2. At your domain's DNS provider, add the **CNAME** record Render shows: `tasks` → `prohorizon-tasks.onrender.com`.
 3. Render issues the HTTPS certificate automatically within a few minutes.
 
+
+## Part 4 – Daily report by e-mail (optional)
+
+The portal can e-mail the **Daily Task Report** every working day at a time you choose. The e-mail contains a summary, and the complete report is attached as a PDF. Weekends and holidays are skipped.
+
+Render's free plan blocks e-mail (SMTP) ports, so the portal sends through **Brevo**, which works over normal HTTPS. Brevo's free plan allows 300 e-mails a day.
+
+### 4.1 Brevo account and API key
+1. Sign up at **https://www.brevo.com** (free plan).
+2. **Senders, Domains & Dedicated IPs → Senders → Add a sender**: `info@horizonprodata.com`. Confirm it from the e-mail Brevo sends to that mailbox.
+3. **Domains → Add a domain** `horizonprodata.com` and add the DNS records Brevo shows (at your domain/DNS provider). This keeps the reports out of spam folders.
+4. **SMTP & API → API keys → Generate a new API key**. Copy it.
+5. **Security → Authorised IPs**: turn off "block unknown IP addresses", or Brevo will reject calls from Render.
+
+### 4.2 Render
+Service → **Environment**. Check that these exist (the Blueprint adds most of them); add any that are missing, then **Save, rebuild and deploy**:
+
+| Key | Value |
+|---|---|
+| `Email__Provider` | `Brevo` |
+| `Email__FromAddress` | `info@horizonprodata.com` |
+| `Email__FromName` | `ProHorizon Task Portal` |
+| `Email__BrevoApiKey` | the API key from 4.1 |
+| `Cron__Key` | any long random text (Render can generate it) |
+
+### 4.3 Wake-up service (needed on the free plan)
+Render's free service sleeps after 15 minutes without visitors, and a sleeping service can't send e-mail. A free scheduler wakes it up:
+1. Sign up at **https://cron-job.org** (free).
+2. **Create cronjob**:
+   - URL: `https://prohorizon-tasks.onrender.com/api/cron/daily-report?key=YOUR_CRON_KEY` (the `Cron__Key` value from Render → Environment)
+   - Schedule: **every 15 minutes**, but only in the hour of your report time and the hour after it (e.g. report at 19:00 → hours 19 and 20).
+   - Time zone: **Asia/Kolkata**.
+3. Save. The first call may show a time-out while Render wakes up; that is normal – the portal still sends the report.
+
+### 4.4 In the portal
+**Settings → Email report**: tick *Send the daily report automatically*, set the time, choose **To** (e.g. Ganesh) and **CC** (the team), **Save**. Use **Send test** to check delivery first. Everyone needs a real e-mail address in **User Management**.
+
+If you later move to a paid Render plan or your own server, you can send through Zoho SMTP instead: `Email__Provider=Smtp`, `Smtp__Host=smtppro.zoho.in`, `Smtp__Port=587`, `Smtp__User`, `Smtp__Password`. Port 587 (STARTTLS) is required; 465 is not supported.
+
 ---
 
 ## Free-plan limits to know

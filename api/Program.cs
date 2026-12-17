@@ -42,6 +42,8 @@ builder.Services.AddRateLimiter(o =>
         ctx.Request.Path.StartsWithSegments("/api")
             ? RateLimitPartition.GetFixedWindowLimiter(ctx.Connection.RemoteIpAddress?.ToString() ?? "?", _ => new FixedWindowRateLimiterOptions { PermitLimit = 600, Window = TimeSpan.FromMinutes(1) })
             : RateLimitPartition.GetNoLimiter("static"));
+    // e-mail sending (test / send now / wake-up URL): at most 20 per 10 minutes per client
+    o.AddPolicy("mail", ctx => RateLimitPartition.GetFixedWindowLimiter(ctx.Connection.RemoteIpAddress?.ToString() ?? "?", _ => new FixedWindowRateLimiterOptions { PermitLimit = 20, Window = TimeSpan.FromMinutes(10) }));
     o.OnRejected = async (c, ct) => await c.HttpContext.Response.WriteAsJsonAsync(new { error = "Too many requests. Please slow down." }, ct);
 });
 builder.Services.AddHostedService<Scheduler>();
@@ -130,11 +132,11 @@ app.Use(async (ctx, next) =>
     await next();
 });
 
-// Authentication for /api (except health, login, logout)
+// Authentication for /api (except health, login, logout and the key-protected wake-up URL /api/cron/*)
 app.Use(async (ctx, next) =>
 {
     var p = ctx.Request.Path;
-    if (p.StartsWithSegments("/api") && !p.StartsWithSegments("/api/health") && !p.StartsWithSegments("/api/auth/login") && !p.StartsWithSegments("/api/auth/logout"))
+    if (p.StartsWithSegments("/api") && !p.StartsWithSegments("/api/health") && !p.StartsWithSegments("/api/auth/login") && !p.StartsWithSegments("/api/auth/logout") && !p.StartsWithSegments("/api/cron"))
         await CurrentUser.Authenticate(ctx, ctx.RequestServices.GetRequiredService<AppDb>());
     await next();
 });
@@ -160,6 +162,8 @@ TaskEndpoints.Map(api);
 WorkEndpoints.Map(api);
 ReportEndpoints.Map(api);
 ImportEndpoints.Map(api);
+EmailEndpoints.Map(api);
+EmailEndpoints.MapCron(app);
 api.Map("/{**rest}", () => Results.Json(new { error = "API route not found" }, Json.Opts, statusCode: 404));
 
 // React front end (wwwroot) with SPA fallback

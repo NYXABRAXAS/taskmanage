@@ -80,6 +80,11 @@ public class PortalSettings
     public bool AllowEmployeeManualTime { get; set; }
     public bool ManualTimeNeedsApproval { get; set; } = true;
     public int MaxUpdateBackdateDays { get; set; } = 2;
+    // scheduled Daily Task Report e-mail
+    public bool EmailReportEnabled { get; set; }
+    public string EmailReportTime { get; set; } = "19:00";
+    public List<int> EmailReportToIds { get; set; } = new();
+    public List<int> EmailReportCcIds { get; set; } = new();
 
     public static readonly string[] Keys = typeof(PortalSettings).GetProperties().Select(p => JsonNamingPolicy.CamelCase.ConvertName(p.Name)).ToArray();
 }

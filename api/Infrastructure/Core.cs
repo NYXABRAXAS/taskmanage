@@ -38,6 +38,13 @@ public static class AppConfig
     public static bool DisableScheduler;
     public static string SeedPassword = "";
     public static string LogDir = "logs";
+    /// <summary>E-mail: "Brevo" (HTTPS API, works on hosts that block SMTP ports), "Smtp" (STARTTLS, e.g. port 587) or empty (off).</summary>
+    public static string EmailProvider = "", EmailFrom = "", EmailFromName = "", BrevoApiKey = "", BrevoApiUrl = "https://api.brevo.com/v3/smtp/email";
+    public static string SmtpHost = "", SmtpUser = "", SmtpPassword = ""; public static int SmtpPort = 587;
+    /// <summary>Secret for /api/cron/* (external wake-up service). Empty = endpoint disabled.</summary>
+    public static string CronKey = "";
+    /// <summary>Public address of the portal, used for links in e-mails.</summary>
+    public static string PublicUrl = "";
 
     public static void Load(IConfiguration c, string contentRoot)
     {
@@ -53,6 +60,15 @@ public static class AppConfig
         DisableScheduler = string.Equals(c["App:DisableScheduler"], "true", StringComparison.OrdinalIgnoreCase);
         SeedPassword = c["Seed:Password"] ?? "";
         LogDir = Path.GetFullPath(Path.Combine(contentRoot, c["App:LogDir"] ?? "logs"));
+        EmailProvider = (c["Email:Provider"] ?? "").Trim();
+        EmailFrom = (c["Email:FromAddress"] ?? "").Trim();
+        EmailFromName = (c["Email:FromName"] ?? "").Trim();
+        BrevoApiKey = (c["Email:BrevoApiKey"] ?? "").Trim();
+        if (!string.IsNullOrWhiteSpace(c["Email:BrevoApiUrl"])) BrevoApiUrl = c["Email:BrevoApiUrl"]!.Trim();
+        SmtpHost = (c["Smtp:Host"] ?? "").Trim(); SmtpUser = (c["Smtp:User"] ?? "").Trim(); SmtpPassword = c["Smtp:Password"] ?? "";
+        SmtpPort = int.TryParse(c["Smtp:Port"], out var sp) && sp > 0 ? sp : 587;
+        CronKey = (c["Cron:Key"] ?? "").Trim();
+        PublicUrl = (c["App:PublicUrl"] ?? c["RENDER_EXTERNAL_URL"] ?? "").Trim().TrimEnd('/');
         var tzId = c["App:TimeZone"] ?? "Asia/Kolkata";
         Tz = FindTz(tzId) ?? FindTz("India Standard Time") ?? TimeZoneInfo.CreateCustomTimeZone("IST", TimeSpan.FromMinutes(330), "IST", "IST");
         Directory.CreateDirectory(UploadDir);
