@@ -167,7 +167,7 @@ export default function TaskCreate() {
             <div className="grid gap-4">
               <div className="grid grid-cols-2 gap-3">
                 <Field label="Start date" required><input type="date" className="input" value={f.startDate} onChange={(e) => set('startDate', e.target.value)} required /></Field>
-                <Field label="Planned end date" required><input type="date" className="input" value={f.plannedEndDate} min={f.startDate} onChange={(e) => set('plannedEndDate', e.target.value)} required /></Field>
+                <Field label="Planned end date" hint="Optional – leave empty if the deadline is not fixed yet"><input type="date" className="input" value={f.plannedEndDate} min={f.startDate} onChange={(e) => set('plannedEndDate', e.target.value)} /></Field>
               </div>
               <Field label="Revised end date" hint="Use when the deadline is extended; delay is still measured from the planned end date"><input type="date" className="input" value={f.revisedEndDate} min={f.startDate} onChange={(e) => set('revisedEndDate', e.target.value)} /></Field>
               <div className="grid grid-cols-2 gap-3">
