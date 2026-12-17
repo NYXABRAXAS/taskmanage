@@ -17,7 +17,7 @@ Setup takes about 30 minutes. Do Part 1 first, then Part 2.
    - *Database name:* `ProHorizonTasks`
    - *Server:* **Create new**:
      - Server name: e.g. `prohorizon-sql`. The full name becomes `prohorizon-sql.database.windows.net`.
-     - Location: **(Asia Pacific) Central India**, or the region closest to your Render region.
+     - Location: **(Asia Pacific) East Asia**. Azure for Students only allows certain regions, and East Asia is close to Render's Singapore region set in `render.yaml`.
      - Authentication method: **Use SQL authentication**. Choose an admin login (e.g. `prohorizonadmin`) and a strong password, and **write them down**.
    - *Behavior when free limit reached:* **Auto-pause the database until next month**. This guarantees no charges.
 5. **Networking:**

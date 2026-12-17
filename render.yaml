@@ -4,6 +4,8 @@ services:
     name: prohorizon-tasks
     runtime: docker
     plan: free
+    # close to the Azure SQL database (East Asia / Hong Kong); a service region cannot be changed later
+    region: singapore
     dockerfilePath: ./Dockerfile
     healthCheckPath: /api/health/live
     autoDeploy: true
