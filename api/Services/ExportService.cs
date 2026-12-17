@@ -309,7 +309,6 @@ public record Kpi(string Label, object? Value, string? Color = null);
 public sealed class Pdf
 {
     const string Brand = "#1E293B", Accent = "#4F46E5";
-    static bool fontsReady;
     readonly PdfDocument doc = new();
     PdfPage page = null!;
     XGraphics g = null!;
@@ -323,11 +322,7 @@ public sealed class Pdf
 
     Pdf(string title, string subtitle, string company)
     {
-        if (!fontsReady)
-        {
-            if (OperatingSystem.IsWindows()) PdfSharp.Fonts.GlobalFontSettings.UseWindowsFontsUnderWindows = true;
-            fontsReady = true;
-        }
+        PdfFonts.EnsureConfigured();
         this.title = title; this.subtitle = subtitle; this.company = company;
         doc.Info.Title = title; doc.Info.Author = company;
         AddPage();

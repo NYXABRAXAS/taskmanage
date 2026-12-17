@@ -30,7 +30,8 @@ if (AppConfig.JwtSecret.Length < 32)
 var conn = builder.Configuration.GetConnectionString("Default");
 if (string.IsNullOrWhiteSpace(conn)) { Console.Error.WriteLine("ConnectionStrings:Default is not set in appsettings.json."); return 1; }
 
-builder.Services.AddDbContext<AppDb>(o => o.UseSqlServer(conn, s => s.CommandTimeout(120).UseCompatibilityLevel(130)));
+builder.Services.AddSingleton<SqlOpenRetry>();
+builder.Services.AddDbContext<AppDb>((sp, o) => o.UseSqlServer(conn, s => s.CommandTimeout(120).UseCompatibilityLevel(130)).AddInterceptors(sp.GetRequiredService<SqlOpenRetry>()));
 builder.Services.ConfigureHttpJsonOptions(o => Json.Configure(o.SerializerOptions));
 builder.Services.Configure<FormOptions>(o => o.MultipartBodyLengthLimit = Math.Max(AppConfig.MaxUploadMb, 20) * 10L * 1024 * 1024);
 builder.WebHost.ConfigureKestrel(k => k.Limits.MaxRequestBodySize = Math.Max(AppConfig.MaxUploadMb, 20) * 10L * 1024 * 1024);
@@ -72,7 +73,6 @@ using (var scope = app.Services.CreateScope())
         return await ImportService.Cli(db, rest[0], rest.Length > 1 ? rest[1] : "superadmin");
     }
     if (!await db.Users.AnyAsync()) await Seeder.Run(db);
-    await AppDb.RefreshStatistics(db);
 }
 
 // ------------------------------------------------------------------ pipeline ------------------------------------------------------------------
@@ -146,6 +146,8 @@ app.Use(async (ctx, next) =>
     await next();
 });
 
+// liveness only (no database call): used by Render's health check so a paused Azure SQL database is not kept awake
+app.MapGet("/api/health/live", () => Results.Json(new { ok = true, time = DateTime.UtcNow }, Json.Opts));
 app.MapGet("/api/health", async (AppDb db) =>
 {
     try { await db.Database.ExecuteSqlRawAsync("SELECT 1"); return Results.Json(new { ok = true, db = "up", time = DateTime.UtcNow }, Json.Opts); }
@@ -173,5 +175,11 @@ app.UseStaticFiles(new StaticFileOptions
 app.MapFallbackToFile("index.html", new StaticFileOptions { OnPrepareResponse = c => c.Context.Response.Headers.CacheControl = "no-cache" });
 
 app.Logger.LogInformation("ProHorizon Task Portal ready on {Urls}", builder.Configuration["Urls"] ?? builder.Configuration["ASPNETCORE_URLS"] ?? "http://localhost:5000");
+// refresh optimizer statistics in the background once the app is up (can take a while on a busy server; never blocks start-up)
+app.Lifetime.ApplicationStarted.Register(() => _ = Task.Run(async () =>
+{
+    using var scope = app.Services.CreateScope();
+    await AppDb.RefreshStatistics(scope.ServiceProvider.GetRequiredService<AppDb>());
+}));
 await app.RunAsync();
 return 0;

@@ -172,7 +172,7 @@ public static class Uploads
     public record Saved(string OriginalName, string StoredName, int Size);
 
     /// <summary>Validate (type, size, count) and store uploaded files under random names.</summary>
-    public static async Task<List<Saved>> SaveAll(IFormFileCollection files)
+    public static async Task<List<Saved>> SaveAll(AppDb db, IFormFileCollection files)
     {
         if (files.Count > 10) throw ApiException.Bad("At most 10 files can be uploaded at once");
         foreach (var f in files)
@@ -185,10 +185,43 @@ public static class Uploads
         foreach (var f in files)
         {
             var stored = $"{DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()}-{Convert.ToHexString(System.Security.Cryptography.RandomNumberGenerator.GetBytes(12)).ToLowerInvariant()}{Path.GetExtension(f.FileName).ToLowerInvariant()}";
-            await using (var fs = File.Create(Path.Combine(AppConfig.UploadDir, stored))) await f.CopyToAsync(fs);
+            if (AppConfig.FilesInDatabase)
+            {
+                using var ms = new MemoryStream();
+                await f.CopyToAsync(ms);
+                db.AttachmentBlobs.Add(new AttachmentBlob { StoredName = stored, Data = ms.ToArray() });
+            }
+            else
+            {
+                await using var fs = File.Create(Path.Combine(AppConfig.UploadDir, stored));
+                await f.CopyToAsync(fs);
+            }
             saved.Add(new Saved(Path.GetFileName(f.FileName), stored, (int)f.Length));
+        }
+        if (AppConfig.FilesInDatabase && saved.Count > 0)
+        {
+            await db.SaveChangesAsync();
+            // release the file bytes from the change tracker (only the blobs; other tracked entities stay attached)
+            foreach (var e in db.ChangeTracker.Entries<AttachmentBlob>().ToList()) e.State = EntityState.Detached;
         }
         return saved;
     }
-    public static void Delete(IEnumerable<Saved> files) { foreach (var f in files) try { File.Delete(Path.Combine(AppConfig.UploadDir, f.StoredName)); } catch { } }
+
+    /// <summary>Removes stored content again (used when saving the update/attachment rows failed).</summary>
+    public static async Task Delete(AppDb db, IEnumerable<Saved> files)
+    {
+        var names = files.Select(f => f.StoredName).ToList();
+        if (names.Count == 0) return;
+        try { await db.AttachmentBlobs.Where(b => names.Contains(b.StoredName)).ExecuteDeleteAsync(); } catch { }
+        foreach (var n in names) try { File.Delete(Path.Combine(AppConfig.UploadDir, n)); } catch { }
+    }
+
+    /// <summary>Content of a stored attachment (database first, then the upload folder), or null when missing.</summary>
+    public static async Task<byte[]?> Read(AppDb db, string storedName)
+    {
+        var blob = await db.AttachmentBlobs.AsNoTracking().Where(b => b.StoredName == storedName).Select(b => b.Data).FirstOrDefaultAsync();
+        if (blob != null) return blob;
+        var p = Path.Combine(AppConfig.UploadDir, Path.GetFileName(storedName));
+        return File.Exists(p) ? await File.ReadAllBytesAsync(p) : null;
+    }
 }

@@ -59,7 +59,7 @@ public static class WorkEndpoints
             if (!st.Map.ContainsKey(status)) throw ApiException.Bad("Unknown status");
 
             var files = ctx.Request.HasFormContentType ? (await ctx.Request.ReadFormAsync()).Files : null;
-            var saved = files is { Count: > 0 } ? await Uploads.SaveAll(files) : new List<Uploads.Saved>();
+            var saved = files is { Count: > 0 } ? await Uploads.SaveAll(db, files) : new List<Uploads.Saved>();
             try
             {
                 var ud = D.Parse(updateDate)!.Value;
@@ -93,7 +93,7 @@ public static class WorkEndpoints
                 if (blockers != null) await Notify.Send(db, mgrs, "BLOCKER", $"Blocker reported on {task.Code}", $"{me.Name}: {Cut(blockers, 160)}", TaskService.Link(task), tid, me.Id);
                 return HttpExt.Created(new { upd.Id, upd.TaskId, upd.UserId, upd.UpdateDate, upd.Summary, upd.Progress, hoursSpent = (double)upd.HoursSpent, upd.Status, upd.CreatedAt });
             }
-            catch { Uploads.Delete(saved); throw; }
+            catch { await Uploads.Delete(db, saved); throw; }
         });
 
         api.MapGet("/tasks/{id}/updates", async (string id, HttpContext ctx, AppDb db) =>
@@ -143,7 +143,7 @@ public static class WorkEndpoints
             if (!ctx.Request.HasFormContentType) throw ApiException.Bad("No files uploaded");
             var files = (await ctx.Request.ReadFormAsync()).Files;
             if (files.Count == 0) throw ApiException.Bad("No files uploaded");
-            var saved = await Uploads.SaveAll(files);
+            var saved = await Uploads.SaveAll(db, files);
             var output = new List<Obj>();
             try
             {
@@ -155,7 +155,7 @@ public static class WorkEndpoints
                     output.Add(AttachmentRow(a));
                 }
             }
-            catch { Uploads.Delete(saved); throw; }
+            catch { await Uploads.Delete(db, saved); throw; }
             return HttpExt.Created(output);
         });
         api.MapGet("/attachments/{id}/download", async (string id, HttpContext ctx, AppDb db) =>
@@ -163,12 +163,11 @@ public static class WorkEndpoints
             var aid = HttpExt.IntId(id);
             var a = await db.TaskAttachments.AsNoTracking().Include(x => x.Task).FirstOrDefaultAsync(x => x.Id == aid);
             if (a == null || a.DeletedAt != null || !await TaskLogic.CanView(db, ctx.U(), a.Task!)) throw ApiException.NotFound("File not found");
-            var p = Path.Combine(AppConfig.UploadDir, Path.GetFileName(a.StoredName));
-            if (!File.Exists(p)) throw ApiException.NotFound("File is missing from storage");
+            var content = await Uploads.Read(db, a.StoredName) ?? throw ApiException.NotFound("File is missing from storage");
             var inline = ctx.Request.Q("inline") == "1" && (a.MimeType.StartsWith("image/") || a.MimeType == "application/pdf");
             ctx.Response.Headers["X-Content-Type-Options"] = "nosniff";
             ctx.Response.Headers.ContentDisposition = $"{(inline ? "inline" : "attachment")}; filename=\"{Uri.EscapeDataString(a.FileName)}\"; filename*=UTF-8''{Uri.EscapeDataString(a.FileName)}";
-            return Results.File(p, a.MimeType);
+            return Results.File(content, a.MimeType);
         });
         api.MapDelete("/attachments/{id}", async (string id, HttpContext ctx, AppDb db) =>
         {

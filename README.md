@@ -12,6 +12,10 @@ Internal web portal for ProHorizon Digitech Pvt Ltd that replaces the month-wise
 | API | **ASP.NET Core (.NET 10)** minimal APIs, with JWT in an httpOnly cookie. ClosedXML builds the Excel files, PDFsharp 6.2 (MIT licence) builds the PDFs, and a hosted background scheduler runs the timed jobs |
 | Web | React 19 + TypeScript + Vite + Tailwind CSS v4 (pre-built into `api/wwwroot` and served by the ASP.NET Core app) |
 
+**Hosting options:**
+- **Render (free) + Azure SQL (free):** follow [RENDER-AZURE-GUIDE.md](RENDER-AZURE-GUIDE.md).
+- **Company Windows server with IIS:** follow [HOSTING-GUIDE.md](HOSTING-GUIDE.md) and `deploy/`.
+
 The website and the API run as **one application on one port**. You don't need Node.js to run or host the portal; Node is only needed if you want to change the React screens.
 
 ```

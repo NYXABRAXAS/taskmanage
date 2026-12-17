@@ -20,6 +20,7 @@ public class AppDb(DbContextOptions<AppDb> options) : DbContext(options)
     public DbSet<ActiveTimer> ActiveTimers => Set<ActiveTimer>();
     public DbSet<TaskAttachment> TaskAttachments => Set<TaskAttachment>();
     public DbSet<TaskDependency> TaskDependencies => Set<TaskDependency>();
+    public DbSet<AttachmentBlob> AttachmentBlobs => Set<AttachmentBlob>();
     public DbSet<TaskApproval> TaskApprovals => Set<TaskApproval>();
     public DbSet<Notification> Notifications => Set<Notification>();
     public DbSet<AuditLog> AuditLogs => Set<AuditLog>();
@@ -115,6 +116,7 @@ public class AppDb(DbContextOptions<AppDb> options) : DbContext(options)
             e.HasOne(x => x.Update).WithMany(u => u.Attachments).HasForeignKey(x => x.UpdateId);
             e.HasIndex(x => x.StoredName).IsUnique(); e.HasIndex(x => x.TaskId);
         });
+        b.Entity<AttachmentBlob>(e => { e.ToTable("attachment_blobs"); e.HasKey(x => x.StoredName); e.Property(x => x.StoredName).HasMaxLength(255); });
         b.Entity<TaskDependency>(e =>
         {
             e.ToTable("task_dependencies");
@@ -165,7 +167,7 @@ public class AppDb(DbContextOptions<AppDb> options) : DbContext(options)
     /// </summary>
     public static async Task RefreshStatistics(AppDb db)
     {
-        try { await db.Database.ExecuteSqlRawAsync("EXEC sp_updatestats"); }
+        try { db.Database.SetCommandTimeout(600); await db.Database.ExecuteSqlRawAsync("EXEC sp_updatestats"); }
         catch (Exception e) { Console.Error.WriteLine($"Statistics refresh skipped: {e.Message}"); }
     }
 }

@@ -1,0 +1,21 @@
+# Render Blueprint: New > Blueprint > pick this repository. See RENDER-AZURE-GUIDE.md.
+services:
+  - type: web
+    name: prohorizon-tasks
+    runtime: docker
+    plan: free
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /api/health/live
+    autoDeploy: true
+    envVars:
+      # Azure SQL ADO.NET connection string - entered in the Render dashboard, never committed
+      - key: ConnectionStrings__Default
+        sync: false
+      # first password for the default accounts (users must change it at first sign-in)
+      - key: Seed__Password
+        sync: false
+      # fixed sign-in key so users stay signed in across restarts / deploys
+      - key: Auth__JwtSecret
+        generateValue: true
+      - key: ASPNETCORE_ENVIRONMENT
+        value: Production

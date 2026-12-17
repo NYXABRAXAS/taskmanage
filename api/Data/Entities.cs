@@ -201,6 +201,14 @@ public class ActiveTimer
     public int AccumulatedSecs { get; set; }
 }
 
+/// <summary>File content of an attachment when App:FileStorage = Database (default). Keyed by TaskAttachment.StoredName.</summary>
+public class AttachmentBlob
+{
+    public string StoredName { get; set; } = "";
+    public byte[] Data { get; set; } = Array.Empty<byte>();
+    public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
+}
+
 public class TaskAttachment
 {
     public int Id { get; set; }

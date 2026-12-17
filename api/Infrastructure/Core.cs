@@ -29,6 +29,10 @@ public static class AppConfig
     public static bool CookieSecure;
     public static string[] ClientOrigins = Array.Empty<string>();
     public static string UploadDir = "uploads";
+    /// <summary>"Database" (default: attachments stored in SQL Server, survives container restarts) or "Disk" (UploadDir).</summary>
+    public static bool FilesInDatabase = true;
+    public static bool PdfFontsFromFiles;
+    public static string? PdfFontDir;
     public static int MaxUploadMb = 15;
     public static TimeZoneInfo Tz = TimeZoneInfo.Utc;
     public static bool DisableScheduler;
@@ -41,6 +45,9 @@ public static class AppConfig
         SessionHours = int.TryParse(c["Auth:SessionHours"], out var h) && h > 0 ? h : 10;
         CookieSecure = string.Equals(c["Auth:CookieSecure"], "true", StringComparison.OrdinalIgnoreCase);
         ClientOrigins = (c["App:ClientOrigin"] ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        PdfFontsFromFiles = string.Equals(c["App:PdfFonts"], "Files", StringComparison.OrdinalIgnoreCase);
+        PdfFontDir = c["App:PdfFontDir"];
+        FilesInDatabase = !string.Equals(c["App:FileStorage"], "Disk", StringComparison.OrdinalIgnoreCase);
         UploadDir = Path.GetFullPath(Path.Combine(contentRoot, c["App:UploadDir"] ?? "uploads"));
         MaxUploadMb = int.TryParse(c["App:MaxUploadMb"], out var m) && m > 0 ? m : 15;
         DisableScheduler = string.Equals(c["App:DisableScheduler"], "true", StringComparison.OrdinalIgnoreCase);

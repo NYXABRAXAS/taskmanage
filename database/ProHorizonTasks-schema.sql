@@ -928,3 +928,29 @@ END;
 COMMIT;
 GO
 
+BEGIN TRANSACTION;
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [MigrationId] = N'20261217052435_AttachmentBlobs'
+)
+BEGIN
+    CREATE TABLE [attachment_blobs] (
+        [StoredName] nvarchar(255) NOT NULL,
+        [Data] varbinary(max) NOT NULL,
+        [CreatedAt] datetime2 NOT NULL,
+        CONSTRAINT [PK_attachment_blobs] PRIMARY KEY ([StoredName])
+    );
+END;
+
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [MigrationId] = N'20261217052435_AttachmentBlobs'
+)
+BEGIN
+    INSERT INTO [__EFMigrationsHistory] ([MigrationId], [ProductVersion])
+    VALUES (N'20261217052435_AttachmentBlobs', N'10.0.16');
+END;
+
+COMMIT;
+GO
+

@@ -1,0 +1,13 @@
+**/bin/
+**/obj/
+**/node_modules/
+api/App_Data/
+api/uploads/
+api/logs/
+api/.dev-jwt-secret
+server/
+client/
+publish/
+*.zip
+.git/
+.claude/

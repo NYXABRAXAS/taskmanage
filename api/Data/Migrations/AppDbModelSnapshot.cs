@@ -60,6 +60,24 @@ namespace ProHorizon.TaskPortal.Data.Migrations
                     b.ToTable("active_timers", (string)null);
                 });
 
+            modelBuilder.Entity("ProHorizon.TaskPortal.Data.AttachmentBlob", b =>
+                {
+                    b.Property<string>("StoredName")
+                        .HasMaxLength(255)
+                        .HasColumnType("nvarchar(255)");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<byte[]>("Data")
+                        .IsRequired()
+                        .HasColumnType("varbinary(max)");
+
+                    b.HasKey("StoredName");
+
+                    b.ToTable("attachment_blobs", (string)null);
+                });
+
             modelBuilder.Entity("ProHorizon.TaskPortal.Data.AuditLog", b =>
                 {
                     b.Property<int>("Id")
