@@ -34,15 +34,17 @@ export function UpdateProgressModal({ task, open, onClose }: { task: Task | null
       files.forEach((x) => fd.append('files', x));
       return api.post(`/tasks/${task!.id}/updates`, fd);
     },
-    onSuccess: () => {
-      toast.success('Progress update saved');
+    onSuccess: (r: any) => {
+      toast.success(r?.submittedForReview ? 'Update saved – task sent to your manager for approval' : 'Progress update saved');
       ['tasks', 'task', 'updates', 'my-status', 'dashboard', 'task-updates', 'time'].forEach((k) => qc.invalidateQueries({ queryKey: [k] }));
       onClose();
     },
     onError: (e: any) => toast.error(e.message),
   });
   if (!task) return null;
-  const statuses = (lk?.statuses || []).filter((s) => s.active && (isManager || !['DONE', 'CLOSED'].includes(s.category)));
+  // employees: no closing statuses; "Completed" is offered and the server turns it into a review submission
+  const statuses = (lk?.statuses || []).filter((s) => s.active && (isManager || s.category !== 'CLOSED'))
+    .map((s) => (!isManager && s.category === 'DONE' ? { ...s, label: `${s.label} (send for approval)` } : s));
   return (
     <Modal open={open} onClose={onClose} size="lg" title={<>Update progress · <span className="font-mono text-brand-600">{task.code}</span></>} subtitle={task.title}
       footer={<><button className="btn-secondary" onClick={onClose}>Cancel</button><button className="btn-primary" disabled={m.isPending || !f.summary?.trim()} onClick={() => m.mutate()}>{m.isPending ? 'Saving…' : 'Save update'}</button></>}>
@@ -75,7 +77,7 @@ export function UpdateProgressModal({ task, open, onClose }: { task: Task | null
           </label>
         </Field>
       </div>
-      {f.status && lk?.statuses.find((s) => s.key === f.status)?.category === 'REVIEW' && <p className="mt-3 rounded-lg bg-cyan-50 px-3 py-2 text-xs text-cyan-800">Setting “Under Review” submits the task to your manager for approval.</p>}
+      {f.status && ['REVIEW', ...(isManager ? [] : ['DONE'])].includes(lk?.statuses.find((s) => s.key === f.status)?.category || '') && <p className="mt-3 rounded-lg bg-cyan-50 px-3 py-2 text-xs text-cyan-800">This submits the task to your manager for approval (progress 100%). It shows as Completed once the manager approves it.</p>}
     </Modal>
   );
 }

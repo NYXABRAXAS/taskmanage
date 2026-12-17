@@ -57,6 +57,21 @@ public static class WorkEndpoints
             if (string.CompareOrdinal(updateDate, today) > 0) throw ApiException.Bad("Update date cannot be in the future");
             if (!Perms.IsManager(me) && string.CompareOrdinal(updateDate, D.AddDays(today, -s.MaxUpdateBackdateDays)) < 0) throw ApiException.Bad($"Updates can be back-dated by at most {s.MaxUpdateBackdateDays} day(s)");
             if (!st.Map.ContainsKey(status)) throw ApiException.Bad("Unknown status");
+            // employees cannot complete or close a task themselves: "Completed" submits it to the manager for approval (Under Review, 100%).
+            // Checked before anything is saved, so a refused status never leaves a half-saved update behind.
+            var submittedForReview = false;
+            if (!Perms.IsManager(me))
+            {
+                var toCat = st.Cat(status); var fromCat = st.Cat(task.Status);
+                if (toCat == "DONE")
+                {
+                    if (fromCat != "REVIEW") submittedForReview = true;
+                    status = st.List.FirstOrDefault(x => x.Active && x.Category == "REVIEW")?.Key ?? throw ApiException.Bad("No review status is configured. Ask the administrator.");
+                    progress = 100; toCat = "REVIEW";
+                }
+                if (toCat == "CLOSED") throw ApiException.Forbidden("Only a manager can cancel or close a task.");
+                if (fromCat == "REVIEW" && toCat != "REVIEW") throw ApiException.Forbidden("This task is under review. Wait for the manager's decision.");
+            }
 
             var files = ctx.Request.HasFormContentType ? (await ctx.Request.ReadFormAsync()).Files : null;
             var saved = files is { Count: > 0 } ? await Uploads.SaveAll(db, files) : new List<Uploads.Saved>();
@@ -91,7 +106,7 @@ public static class WorkEndpoints
                 var mgrs = await Notify.ManagersFor(db, task);
                 await Notify.Send(db, mgrs, "PROGRESS_UPDATE", $"{task.Code}: progress {progress}%", $"{me.Name}: {Cut(summary, 140)}", TaskService.Link(task), tid, me.Id);
                 if (blockers != null) await Notify.Send(db, mgrs, "BLOCKER", $"Blocker reported on {task.Code}", $"{me.Name}: {Cut(blockers, 160)}", TaskService.Link(task), tid, me.Id);
-                return HttpExt.Created(new { upd.Id, upd.TaskId, upd.UserId, upd.UpdateDate, upd.Summary, upd.Progress, hoursSpent = (double)upd.HoursSpent, upd.Status, upd.CreatedAt });
+                return HttpExt.Created(new { upd.Id, upd.TaskId, upd.UserId, upd.UpdateDate, upd.Summary, upd.Progress, hoursSpent = (double)upd.HoursSpent, upd.Status, upd.CreatedAt, submittedForReview });
             }
             catch { await Uploads.Delete(db, saved); throw; }
         });
