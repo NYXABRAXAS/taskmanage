@@ -7,35 +7,41 @@ namespace ProHorizon.TaskPortal.Services;
 public record MailAddressee(string Email, string? Name = null);
 public record MailAttachment(string FileName, byte[] Content, string MimeType);
 
-/// <summary>Sends e-mail through Brevo's HTTPS API (port 443; works on Render's free plan, which blocks SMTP ports) or plain SMTP with STARTTLS.</summary>
+/// <summary>Sends e-mail through the Zoho Mail API (see ZohoMail), Brevo's HTTPS API (port 443; works on Render's free plan, which blocks SMTP ports) or plain SMTP with STARTTLS.</summary>
 public static class Mailer
 {
     static readonly HttpClient http = new() { Timeout = TimeSpan.FromSeconds(60) };
 
     public static string Provider => AppConfig.EmailProvider.ToLowerInvariant() switch
     {
+        "zoho" => "Zoho",
         "brevo" => "Brevo",
         "smtp" => "SMTP",
         _ => "",
     };
 
     /// <summary>Null when sending is possible, otherwise what is missing (for the Settings page).</summary>
-    public static string? NotConfiguredReason()
+    public static async Task<string?> NotConfiguredReason(AppDb db)
     {
         if (Provider == "") return "E-mail is not set up on the server (Email__Provider is empty).";
+        if (Provider == "Zoho") return await ZohoMail.Problem(db);
         if (string.IsNullOrWhiteSpace(AppConfig.EmailFrom)) return "Sender address is missing (Email__FromAddress).";
         if (Provider == "Brevo" && AppConfig.BrevoApiKey == "") return "Brevo API key is missing (Email__BrevoApiKey).";
         if (Provider == "SMTP" && (AppConfig.SmtpHost == "" || AppConfig.SmtpUser == "")) return "SMTP host or user is missing (Smtp__Host, Smtp__User).";
         return null;
     }
 
-    public static async Task Send(List<MailAddressee> to, List<MailAddressee> cc, string subject, string html, List<MailAttachment>? attachments = null)
+    /// <summary>The address the e-mails are sent from.</summary>
+    public static async Task<string?> FromAddress(AppDb db) => Provider == "Zoho" ? await ZohoMail.SenderAddress(db) : AppConfig.EmailFrom;
+
+    public static async Task Send(AppDb db, List<MailAddressee> to, List<MailAddressee> cc, string subject, string html, List<MailAttachment>? attachments = null)
     {
-        var why = NotConfiguredReason();
+        var why = await NotConfiguredReason(db);
         if (why != null) throw new InvalidOperationException(why);
         if (to.Count == 0) throw new InvalidOperationException("No recipient with a valid e-mail address.");
         var fromName = AppConfig.EmailFromName != "" ? AppConfig.EmailFromName : "ProHorizon Task Portal";
-        if (Provider == "Brevo") await SendBrevo(to, cc, subject, html, attachments ?? new(), fromName);
+        if (Provider == "Zoho") await ZohoMail.Send(db, to, cc, subject, html, attachments ?? new());
+        else if (Provider == "Brevo") await SendBrevo(to, cc, subject, html, attachments ?? new(), fromName);
         else await SendSmtp(to, cc, subject, html, attachments ?? new(), fromName);
     }
 

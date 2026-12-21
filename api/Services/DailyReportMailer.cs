@@ -82,7 +82,7 @@ public static class DailyReportMailer
     {
         var s = await Cfg.Get(db);
         if (!s.EmailReportEnabled) return "disabled";
-        if (Mailer.NotConfiguredReason() != null) return "not-configured";
+        if (await Mailer.NotConfiguredReason(db) != null) return "not-configured";
         if (!TimeSpan.TryParseExact(s.EmailReportTime, @"hh\:mm", CultureInfo.InvariantCulture, out var at)) return "invalid-time";
         var now = D.NowTz(); var today = D.TodayStr();
         if (now.TimeOfDay < at) return "not-yet";
@@ -150,7 +150,7 @@ public static class DailyReportMailer
         try
         {
             var (subject, html, pdf, file) = await Build(db, today);
-            await Mailer.Send(new() { new(address.Trim()) }, new(), "[TEST] " + subject, html, new() { new(file, pdf, "application/pdf") });
+            await Mailer.Send(db, new() { new(address.Trim()) }, new(), "[TEST] " + subject, html, new() { new(file, pdf, "application/pdf") });
         }
         catch (Exception e) when (e is not ApiException) { throw ApiException.Bad($"E-mail could not be sent: {e.Message}"); }
         await Audit.Write(db, ctx, "REPORT", entityRef: $"DAILY:{today}", action: "EMAIL_TEST", newValue: new { to = address.Trim() });
@@ -162,7 +162,7 @@ public static class DailyReportMailer
         var r = await ResolveRecipients(db, s);
         if (r.To.Count == 0) throw new InvalidOperationException("No recipient with a valid e-mail address. Choose recipients in Settings → Email report and check their e-mail addresses in User Management.");
         var (subject, html, pdf, file) = await Build(db, date);
-        await Mailer.Send(r.To.Select(x => new MailAddressee(x.Email, x.U.Name)).ToList(), r.Cc.Select(x => new MailAddressee(x.Email, x.U.Name)).ToList(),
+        await Mailer.Send(db, r.To.Select(x => new MailAddressee(x.Email, x.U.Name)).ToList(), r.Cc.Select(x => new MailAddressee(x.Email, x.U.Name)).ToList(),
             subject, html, new() { new(file, pdf, "application/pdf") });
         await Audit.Write(db, ctx, "REPORT", entityRef: $"DAILY:{date}", action: kind == "MANUAL" ? "EMAIL_SENT_MANUAL" : "EMAIL_SENT",
             newValue: new { to = r.To.Select(x => x.Email), cc = r.Cc.Select(x => x.Email) }, actor: actor);

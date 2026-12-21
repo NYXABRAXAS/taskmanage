@@ -65,25 +65,27 @@ You don't need to run any SQL. The portal creates its tables, master data and us
 
 The portal can e-mail the **Daily Task Report** every working day at a time you choose. The e-mail contains a summary, and the complete report is attached as a PDF. Weekends and holidays are skipped.
 
-Render's free plan blocks e-mail (SMTP) ports, so the portal sends through **Brevo**, which works over normal HTTPS. Brevo's free plan allows 300 e-mails a day.
+Render's free plan blocks e-mail (SMTP) ports, so the portal sends through the **Zoho Mail API**, which works over normal HTTPS. The reports leave from a Zoho mailbox of your own (e.g. your own mailbox or a `reports@` alias), so they are delivered like any company e-mail and kept in that mailbox's **Sent** folder. No DNS changes are needed.
 
-### 4.1 Brevo account and API key
-1. Sign up at **https://www.brevo.com** (free plan).
-2. **Senders, Domains & Dedicated IPs → Senders → Add a sender**: `info@horizonprodata.com`. Confirm it from the e-mail Brevo sends to that mailbox.
-3. **Domains → Add a domain** `horizonprodata.com` and add the DNS records Brevo shows (at your domain/DNS provider). This keeps the reports out of spam folders.
-4. **SMTP & API → API keys → Generate a new API key**. Copy it.
-5. **Security → Authorised IPs**: turn off "block unknown IP addresses", or Brevo will reject calls from Render.
+### 4.1 Zoho Self Client (once)
+1. Sign in at **https://api-console.zoho.in** with the mailbox that should send the reports.
+2. **Get Started → Self Client → Create → OK**.
+3. Open the **Client Secret** tab and copy the **Client ID** and **Client Secret** (keep them private).
 
 ### 4.2 Render
-Service → **Environment**. Check that these exist (the Blueprint adds most of them); add any that are missing, then **Save, rebuild and deploy**:
+Service → **Environment**. Set these, then **Save, rebuild and deploy**:
 
 | Key | Value |
 |---|---|
-| `Email__Provider` | `Brevo` |
-| `Email__FromAddress` | `info@horizonprodata.com` |
+| `Email__Provider` | `Zoho` |
+| `Zoho__ClientId` | the Client ID from 4.1 |
+| `Zoho__ClientSecret` | the Client Secret from 4.1 |
 | `Email__FromName` | `ProHorizon Task Portal` |
-| `Email__BrevoApiKey` | the API key from 4.1 |
 | `Cron__Key` | any long random text (Render can generate it) |
+
+`Email__FromAddress` is optional with Zoho: the reports are sent from that address only if the connected mailbox may send as it (its own address or an alias); otherwise from the mailbox's own address.
+
+Then connect the mailbox in the portal: **Settings → Email report → Zoho mailbox**. In the Zoho API console, open the Self Client's **Generate Code** tab, enter the scope `ZohoMail.messages.CREATE,ZohoMail.accounts.READ`, duration **10 minutes**, any description → **Create**, copy the code and paste it in the portal straight away → **Connect**. The connection is stored encrypted in the database and stays until you click **Disconnect** (or revoke it in Zoho → Connected Apps).
 
 ### 4.3 Wake-up service (needed on the free plan)
 Render's free service sleeps after 15 minutes without visitors, and a sleeping service can't send e-mail. A free scheduler wakes it up:
@@ -97,7 +99,7 @@ Render's free service sleeps after 15 minutes without visitors, and a sleeping s
 ### 4.4 In the portal
 **Settings → Email report**: tick *Send the daily report automatically*, set the time, choose **To** (e.g. Ganesh) and **CC** (the team), **Save**. Use **Send test** to check delivery first. Everyone needs a real e-mail address in **User Management**.
 
-If you later move to a paid Render plan or your own server, you can send through Zoho SMTP instead: `Email__Provider=Smtp`, `Smtp__Host=smtppro.zoho.in`, `Smtp__Port=587`, `Smtp__User`, `Smtp__Password`. Port 587 (STARTTLS) is required; 465 is not supported.
+Alternatives: **Brevo** (`Email__Provider=Brevo`, `Email__FromAddress`, `Email__BrevoApiKey`; needs the domain authenticated in Brevo with DNS records, or reports from your own domain may be quarantined). On a paid Render plan or your own server, **Zoho SMTP**: `Email__Provider=Smtp`, `Smtp__Host=smtppro.zoho.in`, `Smtp__Port=587`, `Smtp__User`, `Smtp__Password`. Port 587 (STARTTLS) is required; 465 is not supported.
 
 ---
 

@@ -43,6 +43,8 @@ public static class AppConfig
     public static string SmtpHost = "", SmtpUser = "", SmtpPassword = ""; public static int SmtpPort = 587;
     /// <summary>Secret for /api/cron/* (external wake-up service). Empty = endpoint disabled.</summary>
     public static string CronKey = "";
+    /// <summary>Zoho Mail API (Email:Provider = "Zoho"): Self Client credentials; India data centre by default.</summary>
+    public static string ZohoClientId = "", ZohoClientSecret = "", ZohoRefreshToken = "", ZohoAccountsUrl = "https://accounts.zoho.in", ZohoMailUrl = "https://mail.zoho.in";
     /// <summary>Public address of the portal, used for links in e-mails.</summary>
     public static string PublicUrl = "";
 
@@ -68,6 +70,9 @@ public static class AppConfig
         SmtpHost = (c["Smtp:Host"] ?? "").Trim(); SmtpUser = (c["Smtp:User"] ?? "").Trim(); SmtpPassword = c["Smtp:Password"] ?? "";
         SmtpPort = int.TryParse(c["Smtp:Port"], out var sp) && sp > 0 ? sp : 587;
         CronKey = (c["Cron:Key"] ?? "").Trim();
+        ZohoClientId = (c["Zoho:ClientId"] ?? "").Trim(); ZohoClientSecret = (c["Zoho:ClientSecret"] ?? "").Trim(); ZohoRefreshToken = (c["Zoho:RefreshToken"] ?? "").Trim();
+        if (!string.IsNullOrWhiteSpace(c["Zoho:AccountsUrl"])) ZohoAccountsUrl = c["Zoho:AccountsUrl"]!.Trim().TrimEnd('/');
+        if (!string.IsNullOrWhiteSpace(c["Zoho:MailUrl"])) ZohoMailUrl = c["Zoho:MailUrl"]!.Trim().TrimEnd('/');
         PublicUrl = (c["App:PublicUrl"] ?? c["RENDER_EXTERNAL_URL"] ?? "").Trim().TrimEnd('/');
         var tzId = c["App:TimeZone"] ?? "Asia/Kolkata";
         Tz = FindTz(tzId) ?? FindTz("India Standard Time") ?? TimeZoneInfo.CreateCustomTimeZone("IST", TimeSpan.FromMinutes(330), "IST", "IST");

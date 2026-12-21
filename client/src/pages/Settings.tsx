@@ -419,12 +419,23 @@ function EmailReport() {
     setBusy('now');
     try { const r: any = await api.post('/meta/email-report/send-now'); toast.success(`Report sent to ${r.recipients} recipient(s)`); await refetch(); } catch (e) { err(e); await refetch(); } finally { setBusy(''); }
   };
+  const [zCode, setZCode] = useState('');
+  const connectZoho = async () => {
+    setBusy('zoho');
+    try { const r: any = await api.post('/meta/email-report/zoho/connect', { code: zCode.trim() }); setZCode(''); toast.success(`Zoho mailbox connected: ${r.mailbox}`); await refetch(); } catch (e) { err(e); } finally { setBusy(''); }
+  };
+  const disconnectZoho = async () => {
+    if (!(await confirmDialog({ title: 'Disconnect the Zoho mailbox?', message: 'The portal stops sending e-mails until a mailbox is connected again. Nothing changes in the mailbox itself.', confirmText: 'Disconnect' })).ok) return;
+    setBusy('zoho');
+    try { await api.post('/meta/email-report/zoho/disconnect'); toast.success('Zoho mailbox disconnected'); await refetch(); } catch (e) { err(e); } finally { setBusy(''); }
+  };
+  const z = st?.zoho;
   const last = st?.last;
   return (
     <div className="space-y-4">
       {st && !st.configured && (
         <div className="flex items-start gap-2 rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-800"><AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
-          <span><b>E-mail sending is not set up on the server yet.</b> {st.problem} Add the e-mail settings in the hosting environment (see RENDER-AZURE-GUIDE.md), then refresh this page.</span></div>
+          <span><b>E-mail sending is not set up yet.</b> {st.problem}{z?.clientReady ? '' : ' Add the e-mail settings in the hosting environment (see RENDER-AZURE-GUIDE.md), then refresh this page.'}</span></div>
       )}
       <Card title="Daily Task Report by e-mail" subtitle="Every working day at the chosen time, the complete Daily Task Report (summary in the e-mail, full report attached as PDF) is e-mailed to the recipients below. Weekends and holidays are skipped."
         actions={<button className="btn-primary" disabled={!!busy} onClick={save}><Save className="h-4 w-4" />Save</button>}>
@@ -440,6 +451,29 @@ function EmailReport() {
           <p className="mt-3 rounded-lg bg-red-50 p-2 text-xs text-red-700">No valid e-mail address for: <b>{st.missingEmail.join(', ')}</b>. They will not receive the report – add their e-mail in User Management.</p>
         )}
       </Card>
+      {z && (
+        <Card title="Zoho mailbox" subtitle="The reports are sent by Zoho Mail from this mailbox, so they arrive like any company e-mail and are kept in its Sent folder.">
+          {z.connected ? (
+            <div className="flex flex-wrap items-center justify-between gap-3 text-sm">
+              <div><Badge tone="green">Connected</Badge> <b>{z.mailbox || 'mailbox (connected on the server)'}</b>
+                {z.connectedAt && <span className="block text-xs text-slate-500">Connected {fmtDateTime(z.connectedAt)}{z.connectedBy ? ` by ${z.connectedBy}` : ''}</span>}</div>
+              <button className="btn-secondary" disabled={!!busy} onClick={disconnectZoho}>Disconnect</button>
+            </div>
+          ) : !z.clientReady ? (
+            <p className="text-sm text-slate-600">Add <b>Zoho__ClientId</b> and <b>Zoho__ClientSecret</b> in the hosting environment first (see RENDER-AZURE-GUIDE.md), then refresh this page.</p>
+          ) : (
+            <div className="space-y-3 text-sm">
+              <ol className="list-decimal space-y-1 pl-5 text-slate-600">
+                <li>Sign in to <a className="text-brand-600 underline" href={z.console} target="_blank" rel="noreferrer">{z.console?.replace('https://', '')}</a> with the mailbox that should send the reports, and open your <b>Self Client</b>.</li>
+                <li>On the <b>Generate Code</b> tab, enter the scope <code className="select-all rounded bg-slate-100 px-1">{z.scopes}</code>, time duration <b>10 minutes</b>, any description, then <b>Create</b>.</li>
+                <li>Copy the code and paste it here straight away (it works once, for a few minutes).</li>
+              </ol>
+              <div className="flex gap-2"><input className="input" placeholder="1000.xxxxxxxx.xxxxxxxx" value={zCode} onChange={(e) => setZCode(e.target.value)} autoComplete="off" />
+                <button className="btn-primary whitespace-nowrap" disabled={!!busy || zCode.trim().length < 10} onClick={connectZoho}>{busy === 'zoho' ? 'Connecting…' : 'Connect'}</button></div>
+            </div>
+          )}
+        </Card>
+      )}
       <Card title="Status & test">
         <div className="grid gap-4 md:grid-cols-2">
           <div className="space-y-1 text-sm">

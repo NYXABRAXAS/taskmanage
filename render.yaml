@@ -23,12 +23,17 @@ services:
         value: Production
       # Daily Task Report e-mail. Render's free plan blocks SMTP ports, so mail goes through Brevo's HTTPS API.
       - key: Email__Provider
-        value: Brevo
+        value: Zoho
       - key: Email__FromAddress
         value: info@horizonprodata.com
       - key: Email__FromName
         value: ProHorizon Task Portal
-      # Brevo API key - entered in the Render dashboard, never committed
+      # Zoho Self Client (api-console.zoho.in) - entered in the Render dashboard, never committed
+      - key: Zoho__ClientId
+        sync: false
+      - key: Zoho__ClientSecret
+        sync: false
+      # Brevo API key (only for Email__Provider=Brevo) - entered in the Render dashboard, never committed
       - key: Email__BrevoApiKey
         sync: false
       # secret for the wake-up URL /api/cron/daily-report?key=... (used by cron-job.org)

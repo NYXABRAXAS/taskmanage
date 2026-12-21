@@ -15,12 +15,24 @@ public static class EmailEndpoints
             Perms.Require(ctx.U(), "SETTINGS_MANAGE");
             var s = await Cfg.Get(db);
             var r = await DailyReportMailer.ResolveRecipients(db, s);
+            var problem = await Mailer.NotConfiguredReason(db);
+            var z = Mailer.Provider == "Zoho" ? await ZohoMail.Get(db) : null;
             return HttpExt.Ok(new
             {
                 provider = Mailer.Provider,
-                fromAddress = AppConfig.EmailFrom,
-                configured = Mailer.NotConfiguredReason() == null,
-                problem = Mailer.NotConfiguredReason(),
+                fromAddress = await Mailer.FromAddress(db),
+                configured = problem == null,
+                problem,
+                zoho = Mailer.Provider != "Zoho" ? null : new
+                {
+                    clientReady = ZohoMail.HasClient,
+                    connected = z != null,
+                    mailbox = z?.Email,
+                    connectedAt = z?.ConnectedAt is { } at && at > DateTime.MinValue ? at : (DateTime?)null,
+                    connectedBy = z?.ConnectedBy,
+                    scopes = ZohoMail.Scopes,
+                    console = AppConfig.ZohoAccountsUrl.Replace("accounts.", "api-console."),
+                },
                 wakeUpConfigured = AppConfig.CronKey != "",
                 timeZone = AppConfig.Tz.Id,
                 to = r.To.Select(x => new { id = x.U.Id, name = x.U.Name, email = x.Email }),
@@ -38,6 +50,29 @@ public static class EmailEndpoints
             await DailyReportMailer.SendTest(db, ctx, me, to);
             return HttpExt.Ok(new { ok = true, to });
         }).RequireRateLimiting("mail");
+
+        // Zoho: exchange the one-time code from the Zoho API console (Self Client → Generate code) for a stored, encrypted connection
+        m.MapPost("/zoho/connect", async (HttpContext ctx, AppDb db) =>
+        {
+            var me = ctx.U(); Perms.Require(me, "SETTINGS_MANAGE");
+            var b = await Body.Read(ctx.Request);
+            var code = b.Str("code", true, 10, msg: "Paste the code generated in the Zoho API console")!;
+            ZohoMail.Connection c;
+            try { c = await ZohoMail.Connect(db, code, me.Name); }
+            catch (InvalidOperationException e) { throw ApiException.Bad(e.Message); }
+            catch (HttpRequestException e) { throw ApiException.Bad("Could not reach Zoho: " + e.Message); }
+            await Audit.Write(db, ctx, "SETTINGS", null, "email", "ZOHO_CONNECTED", newValue: new { mailbox = c.Email });
+            return HttpExt.Ok(new { ok = true, mailbox = c.Email });
+        }).RequireRateLimiting("mail");
+
+        m.MapPost("/zoho/disconnect", async (HttpContext ctx, AppDb db) =>
+        {
+            var me = ctx.U(); Perms.Require(me, "SETTINGS_MANAGE");
+            var old = (await ZohoMail.Get(db))?.Email;
+            await ZohoMail.Disconnect(db);
+            await Audit.Write(db, ctx, "SETTINGS", null, "email", "ZOHO_DISCONNECTED", oldValue: new { mailbox = old });
+            return HttpExt.Ok(new { ok = true });
+        });
 
         m.MapPost("/send-now", async (HttpContext ctx, AppDb db) =>
         {
