@@ -401,7 +401,7 @@ function EmailReport() {
   const qc = useQueryClient();
   const { data, isLoading } = useQuery<any>({ queryKey: ['settings'], queryFn: () => api.get('/meta/settings') });
   const { data: st, refetch } = useQuery<any>({ queryKey: ['email-report'], queryFn: () => api.get('/meta/email-report') });
-  const [f, setF] = useState<any>(null); const [busy, setBusy] = useState(''); const [testTo, setTestTo] = useState('');
+  const [f, setF] = useState<any>(null); const [busy, setBusy] = useState(''); const [testTo, setTestTo] = useState(''); const [zCode, setZCode] = useState('');
   useEffect(() => { if (data) setF({ emailReportEnabled: data.emailReportEnabled, emailReportTime: data.emailReportTime, emailReportToIds: data.emailReportToIds || [], emailReportCcIds: data.emailReportCcIds || [] }); }, [data]);
   if (isLoading || !f) return <Loading />;
   const set = (k: string, v: any) => setF({ ...f, [k]: v });
@@ -419,7 +419,6 @@ function EmailReport() {
     setBusy('now');
     try { const r: any = await api.post('/meta/email-report/send-now'); toast.success(`Report sent to ${r.recipients} recipient(s)`); await refetch(); } catch (e) { err(e); await refetch(); } finally { setBusy(''); }
   };
-  const [zCode, setZCode] = useState('');
   const connectZoho = async () => {
     setBusy('zoho');
     try { const r: any = await api.post('/meta/email-report/zoho/connect', { code: zCode.trim() }); setZCode(''); toast.success(`Zoho mailbox connected: ${r.mailbox}`); await refetch(); } catch (e) { err(e); } finally { setBusy(''); }
