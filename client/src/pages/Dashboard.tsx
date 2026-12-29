@@ -62,7 +62,7 @@ export default function Dashboard() {
                 onClick={(r) => go({ view: 'completed', completedFrom: r.date, completedTo: r.date })} />
             </Card>
             <Card title="Pending vs completed" subtitle="Click a segment to drill down">
-              <Donut data={data.charts.pendingVsCompleted.map((d: any, i: number) => ({ ...d, color: ['#10b981', '#6366f1', '#ef4444'][i] }))} onClick={(d) => go({ view: d.key === 'completed' ? 'completed' : d.key, ...(d.key === 'completed' ? { completedFrom: data.from, completedTo: data.to } : {}) })} />
+              <Donut data={data.charts.pendingVsCompleted.map((d: any, i: number) => ({ ...d, color: ['#10b981', '#6366f1', '#06b6d4', '#ef4444'][i] }))} onClick={(d) => go({ view: d.key === 'completed' ? 'completed' : d.key, ...(d.key === 'completed' ? { completedFrom: data.from, completedTo: data.to } : {}) })} />
             </Card>
             <Card title="Monthly completion trend" subtitle="Last 6 months">
               <Trend data={data.charts.monthly} x="month" xFormatter={mShort} series={[{ key: 'assigned', name: 'Assigned', color: '#6366f1' }, { key: 'completed', name: 'Completed', color: '#10b981' }, { key: 'onTime', name: 'On time', color: '#06b6d4' }]} />

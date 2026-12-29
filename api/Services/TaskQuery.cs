@@ -34,7 +34,7 @@ public static class TaskQuery
         var cats = Csv(F("statusCategory"));
         string[]? viewCats = view switch
         {
-            "completed" => new[] { "DONE" }, "pending" => new[] { "WAITING", "OPEN" }, "active" => new[] { "OPEN", "ACTIVE", "WAITING", "REVIEW" },
+            "completed" => new[] { "DONE" }, "pending" => new[] { "WAITING", "OPEN" }, "active" => new[] { "OPEN", "ACTIVE", "WAITING" } /* under review has its own list */,
             "review" => new[] { "REVIEW" }, "inprogress" => new[] { "ACTIVE" }, "closed" => new[] { "CLOSED" }, "overdue" => new[] { "OPEN", "ACTIVE", "WAITING", "REVIEW" }, _ => null,
         };
         var allCats = cats.Concat(viewCats ?? Array.Empty<string>()).ToList();

@@ -135,7 +135,7 @@ public static class ReportEndpoints
             }).ToList();
 
             var workload = new Dictionary<int, Obj>();
-            foreach (var t in all.Where(t => Statuses.IsOpen(Cat(t))))
+            foreach (var t in all.Where(t => Statuses.IsOpen(Cat(t)) && Cat(t) != "REVIEW"))
             {
                 var ppl = new List<(int Id, string Name)>();
                 if (t["assignee"] is Obj a) ppl.Add(((int)a["id"]!, (string)a["name"]!));
@@ -154,7 +154,7 @@ public static class ReportEndpoints
             var recent = await recentQ.OrderByDescending(u => u.CreatedAt).Take(8)
                 .Select(u => new { u.Id, user = u.User!.Name, task = new { id = u.Task!.Id, code = u.Task.Code, title = u.Task.Title }, u.Summary, u.Progress, hours = (double)u.HoursSpent, date = u.UpdateDate, u.CreatedAt }).ToListAsync();
             var soon = D.AddDays(today, 3);
-            var dueSoon = open.Where(t => S(t, "deadline") is { } dl && string.CompareOrdinal(dl, today) >= 0 && string.CompareOrdinal(dl, soon) <= 0)
+            var dueSoon = open.Where(t => Cat(t) != "REVIEW" && S(t, "deadline") is { } dl && string.CompareOrdinal(dl, today) >= 0 && string.CompareOrdinal(dl, soon) <= 0)
                 .OrderBy(t => S(t, "deadline"), StringComparer.Ordinal).Take(8)
                 .Select(t => new { id = t["id"], code = t["code"], title = t["title"], deadline = t["deadline"], assignee = (t["assignee"] as Obj)?["name"], priority = t["priority"], statusLabel = t["statusLabel"], statusColor = t["statusColor"] }).ToList();
 
@@ -170,7 +170,7 @@ public static class ReportEndpoints
                         ["hoursLogged"] = e["hoursLogged"], ["estimatedHours"] = e["estimatedHours"], ["actualHours"] = e["actualHours"], ["overdue"] = e["overdue"],
                     }).ToList(),
                     ["status"] = statusDist,
-                    ["pendingVsCompleted"] = new[] { new Obj { ["name"] = "Completed", ["value"] = completed.Count, ["key"] = "completed" }, new Obj { ["name"] = "Pending / Open", ["value"] = open.Count, ["key"] = "active" }, new Obj { ["name"] = "Overdue", ["value"] = overdueCount, ["key"] = "overdue" } },
+                    ["pendingVsCompleted"] = new[] { new Obj { ["name"] = "Completed", ["value"] = completed.Count, ["key"] = "completed" }, new Obj { ["name"] = "Pending / Open", ["value"] = open.Count(t => Cat(t) != "REVIEW"), ["key"] = "active" }, new Obj { ["name"] = "Under review", ["value"] = open.Count(t => Cat(t) == "REVIEW"), ["key"] = "review" }, new Obj { ["name"] = "Overdue", ["value"] = overdueCount, ["key"] = "overdue" } },
                     ["overdueBuckets"] = overdueBuckets, ["overdueByEmployee"] = overdueByEmp, ["departments"] = depts,
                     ["workload"] = workload.Values.Select(w => { w["remainingHours"] = Num.R2((double)w["remainingHours"]!); return w; }).OrderByDescending(w => (int)w["open"]!).ToList(),
                 },
@@ -182,7 +182,7 @@ public static class ReportEndpoints
         {
             var me = ctx.U();
             var users = await db.Users.AsNoTracking().Include(u => u.Department).Include(u => u.Manager).Where(u => u.Status == "ACTIVE").OrderBy(u => u.Name).ToListAsync();
-            var tasks = await TaskQuery.Run(db, me, new Dictionary<string, string?> { ["view"] = "active" });
+            var tasks = await TaskQuery.Run(db, me, new Dictionary<string, string?> { ["statusCategory"] = "OPEN,ACTIVE,WAITING,REVIEW" });
             var today = D.Today();
             var ht = await db.TimeEntries.Where(e => e.EntryDate == today && e.Approval == "APPROVED").GroupBy(e => e.UserId).Select(g => new { g.Key, M = g.Sum(x => x.Minutes) }).ToDictionaryAsync(x => x.Key, x => x.M / 60.0);
             var ut = await db.TaskUpdates.Where(u => u.UpdateDate == today).GroupBy(u => u.UserId).Select(g => new { g.Key, C = g.Count() }).ToDictionaryAsync(x => x.Key, x => x.C);
@@ -192,13 +192,14 @@ public static class ReportEndpoints
                 (t["members"] is System.Collections.IEnumerable ms && ms.Cast<object>().Any(m => (int)m.GetType().GetProperty("id")!.GetValue(m)! == uid));
             return HttpExt.Ok(users.Where(u => Perms.IsManager(me) || u.Id == me.Id || u.ManagerId == me.Id).Select(u =>
             {
-                var mine = tasks.Where(t => Mine(t, u.Id)).ToList();
+                var assigned = tasks.Where(t => Mine(t, u.Id)).ToList();
+                var mine = assigned.Where(t => (string)t["statusCategory"]! != "REVIEW").ToList();
                 timers.TryGetValue(u.Id, out var tm);
                 return new Obj
                 {
                     ["id"] = u.Id, ["name"] = u.Name, ["designation"] = u.Designation, ["department"] = u.Department?.Name, ["manager"] = u.Manager?.Name, ["role"] = u.Role, ["availability"] = u.Availability,
                     ["open"] = mine.Count, ["overdue"] = mine.Count(t => t["isOverdue"] is true), ["inProgress"] = mine.Count(t => (string)t["statusCategory"]! == "ACTIVE"),
-                    ["review"] = mine.Count(t => (string)t["statusCategory"]! == "REVIEW"), ["critical"] = mine.Count(t => (string)t["priority"]! is "CRITICAL" or "HIGH"),
+                    ["review"] = assigned.Count - mine.Count, ["critical"] = mine.Count(t => (string)t["priority"]! is "CRITICAL" or "HIGH"),
                     ["remainingHours"] = Num.R2(mine.Sum(t => Math.Max(0, Dbl(t["estimatedHours"]) - Dbl(t["actualHours"])))),
                     ["hoursToday"] = Num.R2(ht.GetValueOrDefault(u.Id)), ["updatesToday"] = ut.GetValueOrDefault(u.Id),
                     ["timer"] = tm == null ? null : new { state = tm.State, task = new { code = tm.Task!.Code, title = tm.Task.Title } },

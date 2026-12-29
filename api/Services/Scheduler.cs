@@ -86,7 +86,7 @@ public sealed class Scheduler(IServiceScopeFactory scopes, ILogger<Scheduler> lo
     async Task RunDailySummaries(AppDb db)
     {
         var today = D.Today(); var st = await Statuses.Get(db);
-        var openKeys = st.KeysIn("OPEN", "ACTIVE", "WAITING", "REVIEW");
+        var openKeys = st.KeysIn("OPEN", "ACTIVE", "WAITING");
         var users = await db.Users.Where(u => u.Status == "ACTIVE").Select(u => u.Id).ToListAsync();
         foreach (var uid in users)
         {

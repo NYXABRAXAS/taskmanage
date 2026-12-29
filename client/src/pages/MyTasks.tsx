@@ -21,6 +21,7 @@ export default function MyTasks() {
   const { data, isLoading } = useQuery<Paged<Task>>({ queryKey: ['tasks', 'mine', tab], queryFn: () => api.get('/tasks', { mine: 1, view, pageSize: 500, sort: 'deadline', dir: 'asc' }) });
   const { data: status } = useQuery<any>({ queryKey: ['my-status'], queryFn: () => api.get('/updates/my-status') });
   const { data: counts } = useQuery<Paged<Task>>({ queryKey: ['tasks', 'mine', 'counts'], queryFn: () => api.get('/tasks', { mine: 1, view: 'active', pageSize: 500 }) });
+  const { data: reviewCount } = useQuery<Paged<Task>>({ queryKey: ['tasks', 'mine', 'review-count'], queryFn: () => api.get('/tasks', { mine: 1, view: 'review', pageSize: 1 }) });
   const { data: timer } = useTimer();
   const inv = () => ['tasks', 'task', 'timer', 'my-status', 'dashboard'].forEach((k) => qc.invalidateQueries({ queryKey: [k] }));
   const act = useMutation({
@@ -47,7 +48,7 @@ export default function MyTasks() {
         <Kpi label="Hours logged today" value={fmtHours(status?.hoursToday || 0)} tone="green" icon={<Clock className="h-5 w-5" />} hint={`Target ${settings?.hoursPerDay ?? 9}h/day`} />
         <Kpi label="Updates pending today" value={pendingUpdate.length} tone="amber" icon={<NotebookPen className="h-5 w-5" />} hint={pendingUpdate.length ? 'Tasks in progress without today’s update' : 'All caught up ✔'} />
       </div>
-      <Tabs value={tab} onChange={setTab} className="mb-3" tabs={[{ value: 'active', label: 'Active', count: active.length }, { value: 'review', label: 'Under review' }, { value: 'completed', label: 'Completed' }, { value: 'all', label: 'All history' }]} />
+      <Tabs value={tab} onChange={setTab} className="mb-3" tabs={[{ value: 'active', label: 'Active', count: active.length }, { value: 'review', label: 'Under review', count: reviewCount?.total }, { value: 'completed', label: 'Completed' }, { value: 'all', label: 'All history' }]} />
       <Card bodyClass="p-0">
         {isLoading ? <Loading /> : !data?.items.length ? <Empty title="No tasks here" hint="New assignments will appear here and in your notifications." /> : (
           <div className="overflow-x-auto">
