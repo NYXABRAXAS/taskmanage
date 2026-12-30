@@ -45,6 +45,7 @@ export default function DailyReports() {
             <Kpi label="In progress" value={s.inProgress} tone="blue" />
             <Kpi label="Under review" value={s.underReview} tone="cyan" />
             <Kpi label="Testing pending" value={s.testingPending} tone="violet" />
+            <Kpi label="Hosting pending" value={s.hostingPending} tone="violet" />
             <Kpi label="Pending" value={s.pending} tone="amber" hint={s.onHold ? `+${s.onHold} on hold` : undefined} />
             <Kpi label="Overdue" value={s.overdue} tone="red" />
             <Kpi label="Working hours" value={fmtHours(s.totalHours)} tone="cyan" />
@@ -59,8 +60,8 @@ export default function DailyReports() {
                     <Avatar name={e.name} />
                     <div className="min-w-0 flex-1">
                       <div className="flex flex-wrap items-center gap-2"><Link to={`/users/${e.userId}`} className="font-semibold text-slate-800 hover:text-brand-700">{e.name}</Link><span className="text-xs text-slate-400">{e.designation}</span>{e.noUpdate && <Badge tone="amber">No update submitted</Badge>}</div>
-                      <div className="mt-2 grid grid-cols-4 gap-1.5 text-center sm:grid-cols-9">
-                        {[['Assigned', e.totalAssigned, ''], ['Done', e.completedToday, 'text-emerald-600'], ['In prog.', e.inProgress, 'text-sky-600'], ['Review', e.underReview, 'text-cyan-600'], ['Testing', e.testingPending, 'text-violet-600'], ['Pending', e.pending, 'text-amber-600'], ['On hold', e.onHold, 'text-violet-600'], ['Overdue', e.overdue, 'text-rose-600'], ['Hours', fmtHours(e.hours), 'text-slate-800']].map(([l, v, c]) => (
+                      <div className="mt-2 grid grid-cols-4 gap-1.5 text-center sm:grid-cols-10">
+                        {[['Assigned', e.totalAssigned, ''], ['Done', e.completedToday, 'text-emerald-600'], ['In prog.', e.inProgress, 'text-sky-600'], ['Review', e.underReview, 'text-cyan-600'], ['Testing', e.testingPending, 'text-violet-600'], ['Hosting', e.hostingPending, 'text-fuchsia-600'], ['Pending', e.pending, 'text-amber-600'], ['On hold', e.onHold, 'text-violet-600'], ['Overdue', e.overdue, 'text-rose-600'], ['Hours', fmtHours(e.hours), 'text-slate-800']].map(([l, v, c]) => (
                           <div key={l as string} className="rounded-lg bg-slate-50 py-1.5"><p className={cx('text-base font-semibold tabular-nums', c as string)}>{v as any}</p><p className="text-[10px] text-slate-500">{l}</p></div>
                         ))}
                       </div>
@@ -111,6 +112,7 @@ export default function DailyReports() {
               <ListCard title="Work currently in progress" items={r.inProgress} empty="—" />
               <ListCard title="Under review" items={r.underReview} empty="Nothing waiting for review" />
               <ListCard title="Testing pending" items={r.testingPending} empty="Nothing waiting for testing" showTester />
+              <ListCard title="Hosting pending" items={r.hostingPending} empty="Nothing waiting for hosting" showTester />
               <ListCard title="Which tasks are delayed" items={r.delayed} tone="red" empty="No delayed tasks 🎉" showDelay />
               <Card title="What is pending & why" bodyClass="p-0" className="lg:col-span-2">
                 {!r.pending.length ? <Empty title="Nothing pending" /> : <ul className="divide-y divide-slate-100">{r.pending.map((p: any) => (

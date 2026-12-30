@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import toast from 'react-hot-toast';
-import { ListChecks, Download, Columns3, Filter, X, Plus, ArrowUpDown, ArrowUp, ArrowDown, Search, Archive, Trash2, CheckCircle2, FlaskConical } from 'lucide-react';
+import { ListChecks, Download, Columns3, Filter, X, Plus, ArrowUpDown, ArrowUp, ArrowDown, Search, Archive, Trash2, CheckCircle2, FlaskConical, ServerCog } from 'lucide-react';
 import { api, download } from '../lib/api';
 import { useAuth } from '../context/AuthContext';
 import { Card, PageHeader, Loading, Empty, StatusBadge, PriorityBadge, Progress, Pagination, useLookups, useDirectory, Dropdown, MenuItem, confirmDialog, cx, Tabs } from '../components/ui';
@@ -23,7 +23,7 @@ const LS = 'ph.tasks.cols';
 
 const VIEWS = [
   { value: '', label: 'All' }, { value: 'active', label: 'Open' }, { value: 'inprogress', label: 'In Progress' }, { value: 'pending', label: 'Pending' },
-  { value: 'overdue', label: 'Overdue' }, { value: 'review', label: 'Awaiting Review' }, { value: 'testing', label: 'Testing Pending' }, { value: 'onhold', label: 'On Hold' }, { value: 'completed', label: 'Completed' }, { value: 'closed', label: 'Closed' },
+  { value: 'overdue', label: 'Overdue' }, { value: 'review', label: 'Awaiting Review' }, { value: 'testing', label: 'Testing Pending' }, { value: 'hosting', label: 'Hosting Pending' }, { value: 'onhold', label: 'On Hold' }, { value: 'completed', label: 'Completed' }, { value: 'closed', label: 'Closed' },
 ];
 
 export default function AllTasks() {
@@ -75,20 +75,30 @@ export default function AllTasks() {
     const r = await confirmDialog({ title: t.testResult ? `Approve ${t.code}?` : `Approve ${t.code} directly, without testing?`, message: 'The task will be marked as completed.', reason: true, reasonLabel: 'Comment (optional)', confirmText: 'Approve' });
     if (r.ok) approve.mutate({ id: t.id, comment: r.reason });
   };
+  const hosted = useMutation({
+    mutationFn: ({ id, comment }: { id: number; comment?: string }) => api.post(`/tasks/${id}/hosting-done`, { comment }),
+    onSuccess: () => { toast.success('Hosting completed'); ['tasks', 'dashboard'].forEach((k) => qc.invalidateQueries({ queryKey: [k] })); },
+    onError: (e: any) => toast.error(e.message),
+  });
+  const doHosted = async (t: Task) => {
+    const r = await confirmDialog({ title: `${t.code}: hosting completed?`, message: t.hostingFromCategory === 'TESTING' ? `The task goes back to Testing Pending${t.tester ? ` with ${t.tester.name}` : ''}.` : 'The task goes back to the status it had before.', reason: true, reasonLabel: 'Note (optional)', confirmText: 'Confirm' });
+    if (r.ok) hosted.mutate({ id: t.id, comment: r.reason });
+  };
   // shown under the task name: the last table column is often scrolled out of view
-  const reviewActions = (t: Task) => can('TASK_REVIEW') && ['REVIEW', 'TESTING'].includes(t.statusCategory) && (
+  const reviewActions = (t: Task) => can('TASK_REVIEW') && ['REVIEW', 'TESTING', 'HOSTING'].includes(t.statusCategory) && (
     <div className="mt-1.5 flex flex-wrap gap-1.5">
       {t.statusCategory === 'REVIEW' ? <>
         <button className="btn-primary btn-sm" onClick={() => setFwd(t)}><FlaskConical className="h-3.5 w-3.5" />{t.testResult ? 'Test again' : 'Forward to testing'}</button>
         <button className="btn-success btn-sm" onClick={() => doApprove(t)}><CheckCircle2 className="h-3.5 w-3.5" />{t.testResult ? 'Approve' : 'Approve directly'}</button>
-      </> : <button className="btn-secondary btn-sm" onClick={() => setFwd(t)}>Change tester</button>}
+      </> : t.statusCategory === 'HOSTING' ? <button className="btn-success btn-sm" onClick={() => doHosted(t)}><ServerCog className="h-3.5 w-3.5" />Hosting completed</button>
+        : <button className="btn-secondary btn-sm" onClick={() => setFwd(t)}>Change tester</button>}
     </div>
   );
   const exportAs = (format: string) => download('/reports/tasks/export', { ...params, format, page: undefined, pageSize: undefined } as any).catch((e) => toast.error(e.message));
 
   const items = data?.items || [];
   const allSel = items.length > 0 && items.every((t) => sel.includes(t.id));
-  const show = (k: ColKey) => visible.includes(k) || (k === 'tester' && params.view === 'testing');
+  const show = (k: ColKey) => visible.includes(k) || (k === 'tester' && ['testing', 'hosting'].includes(params.view));
   const statuses = lk?.statuses || [];
   const chipLabel = (k: string) => {
     const v = params[k];
@@ -189,7 +199,7 @@ export default function AllTasks() {
                     {show('startDate') && <td className="td whitespace-nowrap text-slate-600">{fmtDate(t.startDate)}</td>}
                     {show('plannedEndDate') && <td className="td whitespace-nowrap text-slate-600">{fmtDate(t.plannedEndDate)}</td>}
                     {show('revisedEndDate') && <td className="td whitespace-nowrap text-slate-600">{fmtDate(t.revisedEndDate)}</td>}
-                    {show('status') && <td className="td"><StatusBadge label={t.statusLabel} color={t.statusColor} />{t.statusCategory === 'TESTING' && t.tester && <p className="mt-0.5 whitespace-nowrap text-[11px] text-violet-700">with {t.tester.name}</p>}{t.statusCategory === 'REVIEW' && t.testResult && <p className={cx('mt-0.5 whitespace-nowrap text-[11px]', t.testResult === 'PASSED' ? 'text-emerald-700' : 'text-rose-600')}>Testing {t.testResult.toLowerCase()}</p>}{t.isOverdue && <span className="ml-1 chip bg-rose-600 text-white">Overdue</span>}</td>}
+                    {show('status') && <td className="td"><StatusBadge label={t.statusLabel} color={t.statusColor} />{(t.statusCategory === 'TESTING' || t.hostingFromCategory === 'TESTING') && t.tester && <p className="mt-0.5 whitespace-nowrap text-[11px] text-violet-700">with {t.tester.name}</p>}{t.statusCategory === 'REVIEW' && t.testResult && <p className={cx('mt-0.5 whitespace-nowrap text-[11px]', t.testResult === 'PASSED' ? 'text-emerald-700' : 'text-rose-600')}>Testing {t.testResult.toLowerCase()}</p>}{t.isOverdue && <span className="ml-1 chip bg-rose-600 text-white">Overdue</span>}</td>}
                     {show('estimatedHours') && <td className="td text-right tabular-nums">{fmtHours(t.estimatedHours)}</td>}
                     {show('actualHours') && <td className="td text-right tabular-nums">{fmtHours(t.actualHours)}</td>}
                     {show('delayDays') && <td className={cx('td text-right tabular-nums', t.delayDays > 0 ? 'font-semibold text-rose-600' : 'text-slate-400')}>{t.delayDays || 0}</td>}

@@ -31,7 +31,7 @@ function MineTab() {
   const { data: st } = useQuery<any>({ queryKey: ['my-status'], queryFn: () => api.get('/updates/my-status') });
   const done: number[] = st?.updatedTaskIds || [];
   if (isLoading) return <Loading />;
-  const items = (data?.items || []).filter((t) => !['REVIEW', 'TESTING'].includes(t.statusCategory));
+  const items = (data?.items || []).filter((t) => !['REVIEW', 'TESTING', 'HOSTING'].includes(t.statusCategory));
   return (
     <>
       <div className="mb-3 flex flex-wrap items-center gap-3 rounded-xl border border-brand-100 bg-brand-50/60 px-4 py-3 text-sm text-brand-900">

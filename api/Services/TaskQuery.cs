@@ -19,10 +19,17 @@ public static class TaskQuery
         var aids = Ids(F("assigneeId"));
         // the testing queue lists tasks under the tester's name; elsewhere a person's tasks also include those waiting for their testing
         var testKeys = st.KeysIn("TESTING"); var testingView = F("view") == "testing";
+        // Hosting Pending: listed under the tester when the task was waiting for testing, otherwise under its own team
+        var hostKeys = st.KeysIn("HOSTING"); var hostingView = F("view") == "hosting";
+        IQueryable<TaskItem> For(IQueryable<TaskItem> src, List<int> who) => hostingView
+            ? src.Where(t => t.HostingFrom != null && testKeys.Contains(t.HostingFrom) ? t.TesterId != null && who.Contains(t.TesterId.Value)
+                : (t.AssigneeId != null && who.Contains(t.AssigneeId.Value)) || t.Assignments.Any(a => who.Contains(a.UserId) && a.Active))
+            : src.Where(t => (t.TesterId != null && who.Contains(t.TesterId.Value) && (testKeys.Contains(t.Status) || (hostKeys.Contains(t.Status) && t.HostingFrom != null && testKeys.Contains(t.HostingFrom))))
+                || (t.AssigneeId != null && who.Contains(t.AssigneeId.Value)) || t.Assignments.Any(a => who.Contains(a.UserId) && a.Active));
         if (aids.Count > 0 && testingView) q = q.Where(t => t.TesterId != null && aids.Contains(t.TesterId.Value));
-        else if (aids.Count > 0) q = q.Where(t => (t.TesterId != null && testKeys.Contains(t.Status) && aids.Contains(t.TesterId.Value)) || (t.AssigneeId != null && aids.Contains(t.AssigneeId.Value)) || t.Assignments.Any(a => aids.Contains(a.UserId) && a.Active));
+        else if (aids.Count > 0) q = For(q, aids);
         if (F("mine") == "1" && testingView) q = q.Where(t => t.TesterId == user.Id);
-        else if (F("mine") == "1") q = q.Where(t => (t.TesterId == user.Id && testKeys.Contains(t.Status)) || t.AssigneeId == user.Id || t.Assignments.Any(a => a.UserId == user.Id && a.Active));
+        else if (F("mine") == "1") q = For(q, new List<int> { user.Id });
         var deps = Ids(F("departmentId")); if (deps.Count > 0) q = q.Where(t => t.DepartmentId != null && deps.Contains(t.DepartmentId.Value));
         var prj = Ids(F("projectId")); if (prj.Count > 0) q = q.Where(t => t.ProjectId != null && prj.Contains(t.ProjectId.Value));
         var idl = Ids(F("ids")); if (idl.Count > 0) q = q.Where(t => idl.Contains(t.Id));
@@ -38,8 +45,8 @@ public static class TaskQuery
         var cats = Csv(F("statusCategory"));
         string[]? viewCats = view switch
         {
-            "completed" => new[] { "DONE" }, "pending" => new[] { "WAITING", "OPEN" }, "active" => new[] { "OPEN", "ACTIVE", "WAITING" } /* under review and testing have their own lists */,
-            "review" => new[] { "REVIEW" }, "testing" => new[] { "TESTING" }, "inprogress" => new[] { "ACTIVE" }, "closed" => new[] { "CLOSED" }, "overdue" => new[] { "OPEN", "ACTIVE", "WAITING", "REVIEW", "TESTING" }, _ => null,
+            "completed" => new[] { "DONE" }, "pending" => new[] { "WAITING", "OPEN" }, "active" => new[] { "OPEN", "ACTIVE", "WAITING" } /* under review, testing and hosting pending have their own lists */,
+            "review" => new[] { "REVIEW" }, "testing" => new[] { "TESTING" }, "hosting" => new[] { "HOSTING" }, "inprogress" => new[] { "ACTIVE" }, "closed" => new[] { "CLOSED" }, "overdue" => new[] { "OPEN", "ACTIVE", "WAITING", "REVIEW", "TESTING" }, _ => null,
         };
         var allCats = cats.Concat(viewCats ?? Array.Empty<string>()).ToList();
         if (allCats.Count > 0)

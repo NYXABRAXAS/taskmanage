@@ -770,6 +770,10 @@ namespace ProHorizon.TaskPortal.Data.Migrations
                         .HasPrecision(10, 2)
                         .HasColumnType("decimal(10,2)");
 
+                    b.Property<string>("HostingFrom")
+                        .HasMaxLength(120)
+                        .HasColumnType("nvarchar(120)");
+
                     b.Property<bool>("IsArchived")
                         .HasColumnType("bit");
 

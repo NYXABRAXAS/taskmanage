@@ -33,8 +33,8 @@ export default function Team() {
               </div>
               <Badge tone={p.availability === 'AVAILABLE' ? 'green' : p.availability === 'BUSY' ? 'amber' : 'red'}>{p.availability.replace('_', ' ').toLowerCase()}</Badge>
             </div>
-            <div className="mt-3 grid grid-cols-5 gap-1.5 text-center">
-              {[['Open', p.open, ''], ['Overdue', p.overdue, 'text-rose-600'], ['Review', p.review, 'text-cyan-600'], ['Testing', p.testing, 'text-violet-600'], ['Today', fmtHours(p.hoursToday), 'text-emerald-600']].map(([l, v, c]) => (
+            <div className="mt-3 grid grid-cols-6 gap-1.5 text-center">
+              {[['Open', p.open, ''], ['Overdue', p.overdue, 'text-rose-600'], ['Review', p.review, 'text-cyan-600'], ['Testing', p.testing, 'text-violet-600'], ['Hosting', p.hosting, 'text-fuchsia-600'], ['Today', fmtHours(p.hoursToday), 'text-emerald-600']].map(([l, v, c]) => (
                 <div key={l as string} className="rounded-lg bg-slate-50 py-1.5"><p className={cx('text-base font-semibold', c as string)}>{v as any}</p><p className="text-[10px] text-slate-500">{l}</p></div>
               ))}
             </div>

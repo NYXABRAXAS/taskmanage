@@ -4,7 +4,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import toast from 'react-hot-toast';
 import {
   Pencil, NotebookPen, Timer, Send, CheckCircle2, RotateCcw, Undo2, Copy, Archive, Trash2, MoreHorizontal, Paperclip, Download, Link2, AlertTriangle,
-  MessageSquare, History, Clock, ShieldCheck, FlaskConical, XCircle, Lock, Hand, Play, ArchiveRestore, X,
+  MessageSquare, History, Clock, ShieldCheck, FlaskConical, ServerCog, XCircle, Lock, Hand, Play, ArchiveRestore, X,
 } from 'lucide-react';
 import { api } from '../lib/api';
 import { useAuth } from '../context/AuthContext';
@@ -36,6 +36,7 @@ export default function TaskDetail() {
 
   const P = t.permissions;
   const inTesting = t.statusCategory === 'TESTING';
+  const inHosting = t.statusCategory === 'HOSTING';
   const closed = ['DONE', 'CLOSED'].includes(t.statusCategory);
   const wf = async (path: string, title: string, opts: { reason?: boolean | 'required'; label?: string; msg: string; danger?: boolean; body?: any }) => {
     const r = await confirmDialog({ title, reason: opts.reason, reasonLabel: opts.label, danger: opts.danger, confirmText: 'Confirm' });
@@ -65,7 +66,7 @@ export default function TaskDetail() {
               {t.legacyTaskId && <Badge>Excel {t.sourceSheet} · {t.legacyTaskId}</Badge>}
               <StatusBadge label={t.statusLabel} color={t.statusColor} />
               <PriorityBadge p={t.priority} />
-              {inTesting && t.tester && <Badge tone="violet"><FlaskConical className="h-3 w-3" />With {t.tester.name}</Badge>}
+              {(inTesting || t.hostingFromCategory === 'TESTING') && t.tester && <Badge tone="violet"><FlaskConical className="h-3 w-3" />With {t.tester.name}</Badge>}
               {t.testResult && t.statusCategory === 'REVIEW' && <Badge tone={t.testResult === 'PASSED' ? 'green' : 'red'}>Testing {t.testResult.toLowerCase()}{t.tester ? ` · ${t.tester.name}` : ''}</Badge>}
               {t.isOverdue && <Badge tone="red"><AlertTriangle className="h-3 w-3" />Overdue {t.delayDays}d</Badge>}
               {t.recurringTask && <Badge tone="violet">Recurring · {t.recurringTask.frequency.toLowerCase()}</Badge>}
@@ -80,8 +81,10 @@ export default function TaskDetail() {
               <button className="btn-secondary" onClick={() => timer.mutate()}><Timer className="h-4 w-4" />Start timer</button>
               <button className="btn-success" onClick={() => wf('/test-result', 'Testing passed?', { reason: true, label: 'Test notes (optional)', msg: 'Result saved – sent back to the reviewer', body: { result: 'PASSED' } })}><CheckCircle2 className="h-4 w-4" />Testing passed</button>
               <button className="btn-secondary text-rose-700" onClick={() => wf('/test-result', 'Testing failed', { reason: 'required', label: 'What failed? (mandatory)', msg: 'Result saved – sent back to the reviewer', body: { result: 'FAILED' } })}><XCircle className="h-4 w-4" />Testing failed</button>
+              <button className="btn-secondary" onClick={() => wf('/hosting-pending', 'Hosting is not completed yet?', { reason: true, label: 'Note (optional)', msg: 'Moved to Hosting Pending' })}><ServerCog className="h-4 w-4" />Hosting pending</button>
             </>}
-            {P.update && !closed && t.statusCategory !== 'REVIEW' && !inTesting && <>
+            {P.hostingDone && <button className="btn-success" onClick={() => wf('/hosting-done', 'Hosting completed?', { reason: true, label: 'Note (optional)', msg: 'Hosting completed' })}><ServerCog className="h-4 w-4" />{t.hostingFromCategory === 'TESTING' ? 'Hosting completed – start testing' : 'Hosting completed'}</button>}
+            {P.update && !closed && t.statusCategory !== 'REVIEW' && !inTesting && !inHosting && <>
               <button className="btn-secondary" onClick={() => timer.mutate()}><Timer className="h-4 w-4" />Start timer</button>
               <button className="btn-primary" onClick={() => setUpd(true)}><NotebookPen className="h-4 w-4" />Update progress</button>
             </>}
@@ -343,6 +346,7 @@ const ACTION_META: Record<string, { label: string; tone: any }> = {
   ACCEPTED: { label: 'Accepted', tone: 'blue' }, STARTED: { label: 'Started work', tone: 'blue' }, SUBMITTED: { label: 'Submitted for review', tone: 'violet' },
   FORWARDED_TESTING: { label: 'Forwarded to testing', tone: 'violet' }, TEST_PASSED: { label: 'Testing passed', tone: 'green' }, TEST_FAILED: { label: 'Testing failed', tone: 'red' },
   TESTING_RECALLED: { label: 'Taken back from testing', tone: 'amber' }, APPROVED_DIRECT: { label: 'Approved directly (no testing)', tone: 'green' },
+  HOSTING_PENDING: { label: 'Moved to Hosting Pending', tone: 'amber' }, HOSTING_DONE: { label: 'Hosting completed', tone: 'green' },
   APPROVED: { label: 'Approved / completed', tone: 'green' }, CHANGES_REQUESTED: { label: 'Changes requested', tone: 'amber' }, REOPENED: { label: 'Reopened', tone: 'red' },
 };
 function ApprovalsTab({ items }: { items: any[] }) {

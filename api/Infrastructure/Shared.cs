@@ -148,8 +148,11 @@ public static class Statuses
         ("UNDER_REVIEW", "Under Review", "REVIEW", "#06b6d4"), ("COMPLETED", "Completed", "DONE", "#10b981"),
         ("CANCELLED", "Cancelled", "CLOSED", "#ef4444"), ("NOT_REQUIRED", "Not Required", "CLOSED", "#78716c"),
         ("NOT_IN_SCOPE", "Not in Scope", "CLOSED", "#a8a29e"), ("TBD", "TBD", "OPEN", "#cbd5e1"),
-        (TestingKey, "Testing Pending", "TESTING", "#8b5cf6"),   // sort order comes from the migration that adds it
+        (TestingKey, "Testing Pending", "TESTING", "#8b5cf6"),   // sort order of these two comes from the migrations that add them
+        ("HOSTING_PENDING", "Hosting Pending", "HOSTING", "#d946ef"),
     };
+    /// <summary>Key of the Hosting Pending status (found by category: it may have been created by an administrator first).</summary>
+    public static string HostingKey(StatusSet st) => st.List.FirstOrDefault(s => s.Active && s.Category == "HOSTING")?.Key ?? throw ApiException.Bad("No Hosting Pending status is configured. Ask the administrator.");
     static StatusSet? cache; static DateTime at;
     public static async Task<StatusSet> Get(AppDb db)
     {

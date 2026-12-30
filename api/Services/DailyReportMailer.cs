@@ -205,7 +205,7 @@ public static class DailyReportMailer
             ("Updates submitted", m["updatesSubmitted"], "#1E293B"), ("Tasks assigned today", m["totalTasksAssigned"], "#1E293B"),
             ("Completed today", m["completedToday"], "#059669"), ("In progress", m["inProgress"], "#2563EB"),
             ("Pending", m["pending"], "#D97706"), ("Overdue", m["overdue"], "#DC2626"),
-            ("Under review", m["underReview"], "#0891B2"), ("Testing pending", m["testingPending"], "#7C3AED"), ("On hold", m["onHold"], "#1E293B"),
+            ("Under review", m["underReview"], "#0891B2"), ("Testing pending", m["testingPending"], "#7C3AED"), ("Hosting pending", m["hostingPending"], "#C026D3"), ("On hold", m["onHold"], "#1E293B"),
             ("Hours logged", H(m["totalHours"]), "#1E293B"), ("Overall completion", $"{m["overallCompletionPct"]}%", "#1E293B"),
         };
         sb.Append("<table style=\"width:100%;border-collapse:separate;border-spacing:6px\" cellpadding=\"0\" cellspacing=\"0\">");
@@ -219,12 +219,12 @@ public static class DailyReportMailer
         sb.Append("</table>");
 
         // employee-wise
-        var emps = L(rep["employees"]).Where(e => I(e["totalAssigned"]) > 0 || I(e["testingPending"]) > 0 || Dbl(e["hours"]) > 0 || L(e["workSummary"]).Count > 0).ToList();
+        var emps = L(rep["employees"]).Where(e => I(e["totalAssigned"]) > 0 || I(e["testingPending"]) > 0 || I(e["hostingPending"]) > 0 || Dbl(e["hours"]) > 0 || L(e["workSummary"]).Count > 0).ToList();
         sb.Append("<h3 style=\"font-size:15px;margin:20px 0 8px\">Employee-wise report</h3>");
         if (emps.Count == 0) sb.Append("<p style=\"font-size:13px;color:#64748B\">No task activity recorded today.</p>");
         else
         {
-            sb.Append($"<table style=\"width:100%;border-collapse:collapse\"><tr><th style=\"{th}\">Employee</th><th style=\"{th}\">Assigned</th><th style=\"{th}\">Done today</th><th style=\"{th}\">In progress</th><th style=\"{th}\">Under review</th><th style=\"{th}\">Testing pending</th><th style=\"{th}\">Pending</th><th style=\"{th}\">Overdue</th><th style=\"{th}\">Hours</th><th style=\"{th}\">Today's work</th></tr>");
+            sb.Append($"<table style=\"width:100%;border-collapse:collapse\"><tr><th style=\"{th}\">Employee</th><th style=\"{th}\">Assigned</th><th style=\"{th}\">Done today</th><th style=\"{th}\">In progress</th><th style=\"{th}\">Under review</th><th style=\"{th}\">Testing pending</th><th style=\"{th}\">Hosting pending</th><th style=\"{th}\">Pending</th><th style=\"{th}\">Overdue</th><th style=\"{th}\">Hours</th><th style=\"{th}\">Today's work</th></tr>");
             foreach (var e in emps)
             {
                 var work = L(e["workSummary"]);
@@ -232,7 +232,7 @@ public static class DailyReportMailer
                 var blockers = L(e["blockers"]).Select(b => $"<div style=\"color:#B45309\">Blocker – {E(b["taskCode"])}: {E(b["blocker"])}</div>");
                 var od = I(e["overdue"]);
                 sb.Append($"<tr><td style=\"{td}font-weight:600\">{E(e["name"])}</td><td style=\"{td}text-align:center\">{I(e["totalAssigned"])}</td><td style=\"{td}text-align:center\">{I(e["completedToday"])}</td>");
-                sb.Append($"<td style=\"{td}text-align:center\">{I(e["inProgress"])}</td><td style=\"{td}text-align:center\">{I(e["underReview"])}</td><td style=\"{td}text-align:center\">{I(e["testingPending"])}</td><td style=\"{td}text-align:center\">{I(e["pending"]) + I(e["onHold"])}</td>");
+                sb.Append($"<td style=\"{td}text-align:center\">{I(e["inProgress"])}</td><td style=\"{td}text-align:center\">{I(e["underReview"])}</td><td style=\"{td}text-align:center\">{I(e["testingPending"])}</td><td style=\"{td}text-align:center\">{I(e["hostingPending"])}</td><td style=\"{td}text-align:center\">{I(e["pending"]) + I(e["onHold"])}</td>");
                 sb.Append($"<td style=\"{td}text-align:center;{(od > 0 ? "color:#DC2626;font-weight:600" : "")}\">{od}</td><td style=\"{td}text-align:center\">{H(e["hours"])}</td><td style=\"{td}\">{w}{string.Concat(blockers)}</td></tr>");
             }
             sb.Append("</table>");

@@ -65,6 +65,7 @@ public static class WorkEndpoints
             {
                 var toCat = st.Cat(status); var fromCat = st.Cat(task.Status);
                 if (fromCat == "TESTING" && status != task.Status) throw ApiException.Forbidden("This task is in testing. Wait for the test result.");
+                if (fromCat == "HOSTING" && status != task.Status && st.CatOrNull(task.HostingFrom) is "TESTING" or "REVIEW" && st.Cat(status) != "HOSTING") throw ApiException.Forbidden("This task is waiting for hosting. It continues once hosting is completed.");
                 if (toCat == "DONE")
                 {
                     if (fromCat != "REVIEW") submittedForReview = true;

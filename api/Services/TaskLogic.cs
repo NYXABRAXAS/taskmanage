@@ -18,7 +18,7 @@ public static class TaskLogic
         return dl == null ? 0 : Math.Max(0, D.Diff(today, dl.Value));
     }
     public static bool IsOverdue(TaskItem t, string category, DateOnly? asOf = null) =>
-        Statuses.IsOpen(category) && DeadlineOf(t) is { } dl && dl < (asOf ?? D.Today());
+        Statuses.IsOpen(category) && category != "HOSTING" /* waits for hosting: listed only in its own queue */ && DeadlineOf(t) is { } dl && dl < (asOf ?? D.Today());
 
     /// <summary>Approved tracked hours per task.</summary>
     public static async Task<Dictionary<int, double>> HoursByTask(AppDb db, ICollection<int> ids)
@@ -50,7 +50,7 @@ public static class TaskLogic
             ["startDate"] = t.StartDate, ["plannedEndDate"] = t.PlannedEndDate, ["revisedEndDate"] = t.RevisedEndDate, ["actualCompletionDate"] = t.ActualCompletionDate,
             ["priority"] = t.Priority, ["estimatedHours"] = est, ["legacyActualHours"] = Num.D(t.LegacyActualHours), ["legacyDelayDays"] = t.LegacyDelayDays,
             ["legacyProductivity"] = Num.D(t.LegacyProductivity), ["status"] = t.Status, ["progress"] = t.Progress, ["remarks"] = t.Remarks, ["tags"] = t.Tags,
-            ["acceptedAt"] = t.AcceptedAt, ["submittedAt"] = t.SubmittedAt, ["testerId"] = t.TesterId, ["sentToTestingAt"] = t.SentToTestingAt, ["testResult"] = t.TestResult, ["lastActivityAt"] = t.LastActivityAt, ["isArchived"] = t.IsArchived,
+            ["acceptedAt"] = t.AcceptedAt, ["submittedAt"] = t.SubmittedAt, ["testerId"] = t.TesterId, ["sentToTestingAt"] = t.SentToTestingAt, ["testResult"] = t.TestResult, ["hostingFromCategory"] = cat == "HOSTING" ? st.CatOrNull(t.HostingFrom) : null, ["lastActivityAt"] = t.LastActivityAt, ["isArchived"] = t.IsArchived,
             ["deletedAt"] = t.DeletedAt, ["deletedById"] = t.DeletedById, ["recurringTaskId"] = t.RecurringTaskId, ["createdAt"] = t.CreatedAt, ["updatedAt"] = t.UpdatedAt,
             ["assignee"] = Brief(t.Assignee), ["tester"] = Brief(t.Tester),
             ["project"] = t.Project == null ? null : new Obj { ["id"] = t.Project.Id, ["name"] = t.Project.Name, ["client"] = t.Project.Client },
@@ -81,6 +81,11 @@ public static class TaskLogic
     public static Task<bool> IsMember(AppDb db, int userId, int taskId) => db.TaskAssignments.AnyAsync(a => a.TaskId == taskId && a.UserId == userId && a.Active);
     /// <summary>True while the task waits for this user's testing (the tester may log time, add files and record the result).</summary>
     public static bool IsTester(TaskItem t, int userId, StatusSet st) => t.TesterId == userId && st.CatOrNull(t.Status) == "TESTING";
+    /// <summary>True when the task is with its tester: in testing, or waiting for hosting before the tester can start.</summary>
+    public static bool WithTester(TaskItem t, string? cat, StatusSet st) => cat == "TESTING" || cat == "HOSTING" && st.CatOrNull(t.HostingFrom) == "TESTING";
+    /// <summary>Who may say that hosting is completed: managers, the waiting tester, or the team when they set it during development.</summary>
+    public static bool CanCompleteHosting(TaskItem t, User u, bool isMember, StatusSet st) => st.CatOrNull(t.Status) == "HOSTING"
+        && (Perms.IsManager(u) || (st.CatOrNull(t.HostingFrom) switch { "TESTING" => t.TesterId == u.Id, "REVIEW" => false, _ => isMember }));
     public static async Task<List<int?>> Team(AppDb db, int taskId) =>
         (await db.TaskAssignments.Where(a => a.TaskId == taskId && a.Active).Select(a => a.UserId).ToListAsync()).Select(x => (int?)x).ToList();
 

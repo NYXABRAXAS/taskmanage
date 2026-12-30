@@ -5,7 +5,7 @@ namespace ProHorizon.TaskPortal.Endpoints;
 public static class MetaEndpoints
 {
     static readonly string[] Priorities = { "CRITICAL", "HIGH", "MEDIUM", "LOW" };
-    static readonly string[] Cats = { "OPEN", "ACTIVE", "WAITING", "REVIEW", "TESTING", "DONE", "CLOSED" };
+    static readonly string[] Cats = { "OPEN", "ACTIVE", "WAITING", "REVIEW", "TESTING", "HOSTING", "DONE", "CLOSED" };
 
     public static Obj Tpl(TaskTemplate t) => new()
     {
@@ -242,6 +242,7 @@ public static class MetaEndpoints
         if (creating || b.Has("label")) s.Label = b.Str("label", true, 2, 120)!;
         if (creating || b.Has("category")) s.Category = b.Enum("category", Cats, true)!;
         if (s.Category == "TESTING" && !s.IsSystem) throw ApiException.Bad("The testing category is reserved for the built-in Testing Pending status");
+        if (s.Category == "HOSTING" && !s.IsSystem) throw ApiException.Bad("The hosting category is reserved for the built-in Hosting Pending status");
         if (b.Has("color")) { var c = b.Str("color") ?? "#64748b"; if (!Regex.IsMatch(c, "^#[0-9a-fA-F]{6}$")) throw ApiException.Bad("color: Invalid colour"); s.Color = c; }
         if (b.Has("sortOrder")) s.SortOrder = b.Int("sortOrder") ?? 50;
         if (b.Has("active")) s.Active = b.Bool("active") ?? true;

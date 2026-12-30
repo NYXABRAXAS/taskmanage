@@ -124,7 +124,7 @@ public static class TaskEndpoints
             s["permissions"] = new
             {
                 edit = Perms.Can(me, "TASK_EDIT_ANY"), delete = Perms.Can(me, "TASK_DELETE"), archive = Perms.Can(me, "TASK_ARCHIVE"),
-                review = Perms.Can(me, "TASK_REVIEW"), update = isMember || Perms.IsManager(me), isMember, test = TaskLogic.IsTester(t, me.Id, st),
+                review = Perms.Can(me, "TASK_REVIEW"), update = isMember || Perms.IsManager(me), isMember, test = TaskLogic.IsTester(t, me.Id, st), hostingDone = TaskLogic.CanCompleteHosting(t, me, isMember, st),
             };
             return HttpExt.Ok(s);
         });
@@ -271,6 +271,22 @@ public static class TaskEndpoints
             if (!TaskLogic.IsTester(t, me.Id, st)) throw ApiException.Forbidden("Only the assigned tester can record the test result");
             if (result == "FAILED" && string.IsNullOrEmpty(comment)) throw ApiException.Bad("Please describe what failed in testing");
             return HttpExt.Ok(TaskService.Row(await TaskService.ChangeStatus(db, ctx, t, "UNDER_REVIEW", comment: comment, testResult: result)));
+        });
+        // the tester cannot start because the build is not hosted yet
+        Wf("hosting-pending", async (ctx, db, t, me, a) =>
+        {
+            var st = await Statuses.Get(db);
+            if (!TaskLogic.IsTester(t, me.Id, st) && !Perms.IsManager(me)) await MustBeMember(db, me, t);
+            return await TaskService.ChangeStatus(db, ctx, t, Statuses.HostingKey(st), a.Reason, a.Comment);
+        });
+        // hosting completed → back to the stage the task came from (testing with the same tester, review or development)
+        Wf("hosting-done", async (ctx, db, t, me, a) =>
+        {
+            var st = await Statuses.Get(db);
+            if (st.CatOrNull(t.Status) != "HOSTING") throw ApiException.Bad("This task is not waiting for hosting");
+            if (!TaskLogic.CanCompleteHosting(t, me, await TaskLogic.IsMember(db, me.Id, t.Id), st)) throw ApiException.Forbidden("Only the tester or a manager can mark the hosting as completed");
+            var back = t.HostingFrom != null && st.Map.TryGetValue(t.HostingFrom, out var f) && f.Active && f.Category is not ("DONE" or "CLOSED" or "HOSTING") && !(f.Category == "TESTING" && t.TesterId == null) ? f.Key : "IN_PROGRESS";
+            return await TaskService.ChangeStatus(db, ctx, t, back, comment: a.Comment, hostingDone: true);
         });
         Wf("request-changes", async (ctx, db, t, me, a) =>
         {

@@ -81,6 +81,7 @@ public static class ReportService
             "FORWARDED_TESTING" => $"Forwarded to testing{c} (by {by})",
             "TEST_PASSED" => $"Testing passed{c} ({by})", "TEST_FAILED" => $"Testing failed{c} ({by})",
             "TESTING_RECALLED" => $"Taken back from testing (by {by})",
+            "HOSTING_PENDING" => $"Moved to Hosting Pending{c} (by {by})", "HOSTING_DONE" => $"Hosting completed{c} (by {by})",
             "APPROVED_DIRECT" => $"Approved directly, without testing (by {by})", "APPROVED" => $"Approved (by {by})",
             "CHANGES_REQUESTED" => $"Changes requested{c} (by {by})", "REOPENED" => $"Reopened{c} (by {by})",
             _ => null,
@@ -136,14 +137,14 @@ public static class ReportService
             var c = st.CatOrNull(s);
             var dl = TaskLogic.DeadlineOf(t);
             var completedToday = c == "DONE" && t.ActualCompletionDate == day;
-            var overdue = Statuses.IsOpen(c) && dl != null && dl < day;
+            var overdue = Statuses.IsOpen(c) && c != "HOSTING" && dl != null && dl < day;
             var tUpd = updates.Where(u => u.TaskId == t.Id).ToList();
             var tMins = entries.Where(e => e.TaskId == t.Id).Sum(e => e.Minutes);
             var assignedToday = AssignedDay(t) == day;
             rows.Add(new DayRow
             {
                 T = t, Status = s, Cat = c, CompletedToday = completedToday, Overdue = overdue, AssignedToday = assignedToday,
-                HasActivity = tUpd.Count > 0 || tMins > 0 || completedToday || assignedToday || moves[t.Id].Any(), Moves = moves[t.Id].ToList(), Tester = c == "TESTING" ? testerAt(t, day) : null, Updates = tUpd, Minutes = tMins, Members = MembersAt(t, day),
+                HasActivity = tUpd.Count > 0 || tMins > 0 || completedToday || assignedToday || moves[t.Id].Any(), Moves = moves[t.Id].ToList(), Tester = TaskLogic.WithTester(t, c, st) ? testerAt(t, day) : null, Updates = tUpd, Minutes = tMins, Members = MembersAt(t, day),
                 DelayDays = overdue ? D.Diff(day, dl!.Value) : completedToday && t.PlannedEndDate != null ? Math.Max(0, D.Diff(day, t.PlannedEndDate.Value)) : 0,
                 Progress = c == "DONE" ? 100 : progAt.TryGetValue(t.Id, out var pa) ? pa.Progress : (t.SourceSheet != null ? t.Progress : 0),
             });
@@ -161,7 +162,8 @@ public static class ReportService
             {
                 ["userId"] = u.Id, ["name"] = u.Name, ["employeeId"] = u.EmployeeId, ["designation"] = u.Designation, ["department"] = u.Department,
                 ["totalAssigned"] = mine.Count, ["assignedToday"] = mine.Count(r => r.AssignedToday), ["completedToday"] = mine.Count(r => r.CompletedToday),
-                ["inProgress"] = mine.Count(r => r.Cat == "ACTIVE"), ["underReview"] = mine.Count(r => r.Cat == "REVIEW"), ["testingPending"] = live.Count(r => r.Tester == u.Id),
+                ["inProgress"] = mine.Count(r => r.Cat == "ACTIVE"), ["underReview"] = mine.Count(r => r.Cat == "REVIEW"), ["testingPending"] = live.Count(r => r.Cat == "TESTING" && r.Tester == u.Id),
+                ["hostingPending"] = live.Count(r => r.Cat == "HOSTING" && (r.Tester != null ? r.Tester == u.Id : r.Members.Contains(u.Id))),   // under the waiting tester, else the developer
                 ["pending"] = mine.Count(r => (r.Cat == "WAITING" && r.Status != "ON_HOLD") || r.Cat == "OPEN"), ["onHold"] = mine.Count(r => r.Status == "ON_HOLD"),
                 ["overdue"] = mine.Count(r => r.Overdue), ["hours"] = Num.R2(mins / 60.0), ["updatedTasks"] = myUpd.Select(x => x.TaskId).Distinct().Count(),
                 ["workSummary"] = myUpd.Select(x => new Obj { ["taskCode"] = taskById[x.TaskId].Code, ["taskTitle"] = taskById[x.TaskId].Title, ["summary"] = x.Summary, ["workCompleted"] = x.WorkCompleted, ["progress"] = x.Progress, ["hours"] = (double)x.HoursSpent, ["status"] = st.Label(x.Status) }).ToList(),
@@ -210,6 +212,7 @@ public static class ReportService
             ["inProgress"] = live.Count(r => r.Cat == "ACTIVE"),
             ["underReview"] = live.Count(r => r.Cat == "REVIEW"),
             ["testingPending"] = live.Count(r => r.Cat == "TESTING"),
+            ["hostingPending"] = live.Count(r => r.Cat == "HOSTING"),
             ["pending"] = pendingRows.Count(r => r.Status != "ON_HOLD"),
             ["onHold"] = live.Count(r => r.Status == "ON_HOLD"),
             ["overdue"] = live.Count(r => r.Overdue),
@@ -231,6 +234,7 @@ public static class ReportService
             ["inProgress"] = live.Where(r => r.Cat == "ACTIVE").Select(Brief).ToList(),
             ["underReview"] = live.Where(r => r.Cat == "REVIEW").Select(Brief).ToList(),
             ["testingPending"] = live.Where(r => r.Cat == "TESTING").Select(Brief).ToList(),
+            ["hostingPending"] = live.Where(r => r.Cat == "HOSTING").Select(Brief).ToList(),
             ["pending"] = pendingRows.Select(r => { var o = Brief(r); var b = Blk(r); o["reason"] = string.IsNullOrEmpty(b) ? st.Label(r.Status) : b; return o; }).ToList(),
             ["delayed"] = live.Where(r => r.Overdue).Select(Brief).OrderByDescending(o => (int)o["delayDays"]!).ToList(),
             ["blockers"] = emp.SelectMany(e => ((List<Obj>)e["blockers"]!).Select(b => new Obj(b) { ["employee"] = e["name"] })).ToList(),
@@ -261,13 +265,14 @@ public static class ReportService
         L.Add($"In Progress: {sum["inProgress"]}");
         if (I(sum, "underReview") > 0) L.Add($"Under Review: {sum["underReview"]}");
         if (I(sum, "testingPending") > 0) L.Add($"Testing Pending: {sum["testingPending"]}");
+        if (I(sum, "hostingPending") > 0) L.Add($"Hosting Pending: {sum["hostingPending"]}");
         L.Add($"Pending: {sum["pending"]}");
         if (I(sum, "onHold") > 0) L.Add($"On Hold: {sum["onHold"]}");
         L.Add($"Overdue: {sum["overdue"]}");
         L.Add($"Total Hours Spent: {FmtH(sum["totalHours"])}");
         L.Add("");
         L.Add(B("Employee-wise Updates"));
-        var list = ((List<Obj>)report["employees"]!).Where(e => includeZero || I(e, "totalAssigned") > 0 || I(e, "testingPending") > 0 || Convert.ToDouble(e["hours"] ?? 0) > 0 || ((List<Obj>)e["workSummary"]!).Count > 0).ToList();
+        var list = ((List<Obj>)report["employees"]!).Where(e => includeZero || I(e, "totalAssigned") > 0 || I(e, "testingPending") > 0 || I(e, "hostingPending") > 0 || Convert.ToDouble(e["hours"] ?? 0) > 0 || ((List<Obj>)e["workSummary"]!).Count > 0).ToList();
         for (var i = 0; i < list.Count; i++)
         {
             var e = list[i];
@@ -277,6 +282,7 @@ public static class ReportService
             L.Add($"In Progress: {e["inProgress"]}");
             if (I(e, "underReview") > 0) L.Add($"Under Review: {e["underReview"]}");
             if (I(e, "testingPending") > 0) L.Add($"Testing Pending: {e["testingPending"]}");
+            if (I(e, "hostingPending") > 0) L.Add($"Hosting Pending: {e["hostingPending"]}");
             L.Add($"Pending: {I(e, "pending") + I(e, "onHold")}");
             if (I(e, "overdue") > 0) L.Add($"Overdue: {e["overdue"]}");
             L.Add($"Hours Spent: {FmtH(e["hours"])}");
@@ -361,7 +367,7 @@ public static class ReportService
             {
                 T = t, StEnd = stEnd, CEnd = cEnd, CompletedIn = completedIn, AssignedIn = assignedIn, ActiveIn = activeIn, OverdueEnd = overdueEnd, Delay = delay,
                 Actual = totalByTask.GetValueOrDefault(t.Id) + (double)(t.LegacyActualHours ?? 0), Est = (double)(t.EstimatedHours ?? 0),
-                Members = MembersAt(t, to), CancelledIn = cEnd == "CLOSED", Comp = comp, Tester = cEnd == "TESTING" ? testerAt(t, to) : null,
+                Members = MembersAt(t, to), CancelledIn = cEnd == "CLOSED", Comp = comp, Tester = TaskLogic.WithTester(t, cEnd, st) ? testerAt(t, to) : null,
             };
         }).Where(r => r.StEnd != null).ToList();
 
@@ -371,7 +377,7 @@ public static class ReportService
             var onTime = completed.Where(r => r.Delay == 0).ToList();
             var active = subset.Where(r => r.ActiveIn).ToList();
             var openEnd = subset.Where(r => Statuses.IsOpen(r.CEnd)).ToList();
-            var overdue = subset.Count(r => r.OverdueEnd);
+            var overdue = subset.Count(r => r.OverdueEnd && r.CEnd != "HOSTING");   // schedule adherence below still sees the missed date
             var estC = completed.Sum(r => r.Est); var actC = completed.Sum(r => r.Actual);
             var ids = subset.Select(r => r.T.Id).ToHashSet();
             var logged = entries.Where(e => (uid == null || e.UserId == uid) && ids.Contains(e.TaskId)).Sum(e => e.Minutes) / 60.0;
@@ -380,8 +386,8 @@ public static class ReportService
             return new Obj
             {
                 ["assigned"] = subset.Count(r => r.AssignedIn), ["activeInPeriod"] = active.Count, ["completed"] = completed.Count,
-                ["pending"] = openEnd.Count(r => r.CEnd is not ("ACTIVE" or "REVIEW" or "TESTING")), ["inProgress"] = openEnd.Count(r => r.CEnd == "ACTIVE"),
-                ["underReview"] = openEnd.Count(r => r.CEnd == "REVIEW"), ["testingPending"] = openEnd.Count(r => r.CEnd == "TESTING"),
+                ["pending"] = openEnd.Count(r => r.CEnd is not ("ACTIVE" or "REVIEW" or "TESTING" or "HOSTING")), ["inProgress"] = openEnd.Count(r => r.CEnd == "ACTIVE"),
+                ["underReview"] = openEnd.Count(r => r.CEnd == "REVIEW"), ["testingPending"] = openEnd.Count(r => r.CEnd == "TESTING"), ["hostingPending"] = openEnd.Count(r => r.CEnd == "HOSTING"),
                 ["overdue"] = overdue, ["cancelled"] = subset.Count(r => r.CancelledIn && r.AssignedIn), ["delayedCompletions"] = completed.Count - onTime.Count,
                 ["onTimeRate"] = completed.Count > 0 ? Num.R2(onTime.Count * 100.0 / completed.Count) : null,
                 ["completionRate"] = active.Count > 0 ? Num.R2(completed.Count * 100.0 / active.Count) : null,
@@ -401,7 +407,8 @@ public static class ReportService
                 var subset = relevant.Where(r => r.Members.Contains(u.Id)).ToList();
                 var o = new Obj { ["userId"] = u.Id, ["name"] = u.Name, ["employeeId"] = u.EmployeeId, ["designation"] = u.Designation, ["department"] = u.Department, ["status"] = u.Status };
                 foreach (var kv in Metrics(subset, u.Id)) o[kv.Key] = kv.Value;
-                o["testingPending"] = relevant.Count(r => r.Tester == u.Id);   // counted under the tester, not the developer
+                o["testingPending"] = relevant.Count(r => r.CEnd == "TESTING" && r.Tester == u.Id);   // counted under the tester, not the developer
+                o["hostingPending"] = relevant.Count(r => r.CEnd == "HOSTING" && (r.Tester != null ? r.Tester == u.Id : r.Members.Contains(u.Id)));
                 o["hoursLogged"] = Num.R2(entries.Where(e => e.UserId == u.Id).Sum(e => e.Minutes) / 60.0);
                 return o;
             })
@@ -518,7 +525,7 @@ public static class ReportService
             outRows.Add(new Obj
             {
                 ["taskId"] = t.Id, ["code"] = t.Code, ["legacyTaskId"] = t.LegacyTaskId, ["title"] = t.Title, ["project"] = t.Project?.Name ?? "", ["kind"] = kind,
-                ["responsible"] = resp != "" ? resp : t.LegacyAssigneeName ?? "", ["status"] = c == "TESTING" && testerAt(t, to) is int tr ? $"{st.Label(s)} ({un.GetValueOrDefault(tr)})" : st.Label(s), ["startDate"] = D.Ymd(t.StartDate),
+                ["responsible"] = resp != "" ? resp : t.LegacyAssigneeName ?? "", ["status"] = TaskLogic.WithTester(t, c, st) && testerAt(t, to) is int tr ? $"{st.Label(s)} ({un.GetValueOrDefault(tr)})" : st.Label(s), ["startDate"] = D.Ymd(t.StartDate),
                 ["plannedEndDate"] = D.Ymd(t.PlannedEndDate), ["revisedEndDate"] = D.Ymd(t.RevisedEndDate), ["actualCompletionDate"] = c == "DONE" ? D.Ymd(comp) : null,
                 ["delayDays"] = delay, ["reason"] = reason, ["externalDependencies"] = string.Join(" | ", ext.Where(x => !string.IsNullOrEmpty(x)).Distinct()),
             });

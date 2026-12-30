@@ -44,7 +44,7 @@ export default function TaskCreate() {
   const { data: wd } = useQuery<any>({ queryKey: ['wd', f.startDate, f.plannedEndDate], queryFn: () => api.get('/meta/working-days', { from: f.startDate, to: f.plannedEndDate }), enabled: !!f.startDate && !!f.plannedEndDate && f.plannedEndDate >= f.startDate });
   useEffect(() => { if (wd && !estTouched) set('estimatedHours', String(wd.estimatedHours)); }, [wd, estTouched]);
 
-  const { data: depResults } = useQuery<any>({ queryKey: ['depsearch', depQ], queryFn: () => api.get('/tasks', { q: depQ, pageSize: 8, statusCategory: 'OPEN,ACTIVE,WAITING,REVIEW,TESTING' }), enabled: depQ.length >= 2 });
+  const { data: depResults } = useQuery<any>({ queryKey: ['depsearch', depQ], queryFn: () => api.get('/tasks', { q: depQ, pageSize: 8, statusCategory: 'OPEN,ACTIVE,WAITING,REVIEW,TESTING,HOSTING' }), enabled: depQ.length >= 2 });
   const { data: depTasks } = useQuery<any>({ queryKey: ['deps', f.dependencyIds], queryFn: () => api.get('/tasks', { ids: f.dependencyIds.join(','), pageSize: 50, archived: 'all' }), enabled: f.dependencyIds.length > 0 });
 
   const applyTemplate = (tid: string) => {

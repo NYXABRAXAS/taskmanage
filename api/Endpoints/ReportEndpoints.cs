@@ -20,18 +20,18 @@ public static class ReportEndpoints
         {
             new("Active Employees", m["totalActiveEmployees"]), new("Tasks Assigned Today", m["totalTasksAssigned"]), new("Completed Today", m["completedToday"], "#059669"),
             new("In Progress", m["inProgress"], "#2563EB"), new("Pending", m["pending"], "#D97706"), new("Overdue", m["overdue"], "#DC2626"),
-            new("Under Review", m["underReview"]), new("Testing Pending", m["testingPending"], "#7C3AED"), new("On Hold", m["onHold"]), new("Total Working Hours", Hrs(m["totalHours"])),
+            new("Under Review", m["underReview"]), new("Testing Pending", m["testingPending"], "#7C3AED"), new("Hosting Pending", m["hostingPending"], "#C026D3"), new("On Hold", m["onHold"]), new("Total Working Hours", Hrs(m["totalHours"])),
             new("Overall Completion", $"{m["overallCompletionPct"]}%"), new("Employees Reported", $"{m["employeesReported"]}/{m["totalActiveEmployees"]}"), new("Updates Submitted", m["updatesSubmitted"]),
         });
         pdf.Section("Employee-wise Report");
         pdf.Table(new List<PCol>
         {
             new("Employee", e => e["name"], 1.4, Bold: true), new("Assigned", e => e["totalAssigned"], 0.68, "center"), new("Done Today", e => e["completedToday"], 0.68, "center"),
-            new("In Prog.", e => e["inProgress"], 0.62, "center"), new("Review", e => e["underReview"], 0.62, "center"), new("Testing", e => e["testingPending"], 0.62, "center"), new("Pending", e => I(e["pending"]) + I(e["onHold"]), 0.62, "center"),
+            new("In Prog.", e => e["inProgress"], 0.62, "center"), new("Review", e => e["underReview"], 0.62, "center"), new("Testing", e => e["testingPending"], 0.62, "center"), new("Hosting", e => e["hostingPending"], 0.62, "center"), new("Pending", e => I(e["pending"]) + I(e["onHold"]), 0.62, "center"),
             new("Overdue", e => e["overdue"], 0.62, "center", Color: e => Red(e, "overdue")), new("Hours", e => Hrs(e["hours"]), 0.45, "center"),
-            new("Daily Work Summary", e => L(e["workSummary"]).Count > 0 ? string.Join("\n", L(e["workSummary"]).Select(w => $"• {w["taskCode"]}: {w["summary"]} ({w["progress"]}%)")) : I(e["totalAssigned"]) > 0 ? "No update submitted" : "—", 2.9),
+            new("Daily Work Summary", e => L(e["workSummary"]).Count > 0 ? string.Join("\n", L(e["workSummary"]).Select(w => $"• {w["taskCode"]}: {w["summary"]} ({w["progress"]}%)")) : I(e["totalAssigned"]) > 0 ? "No update submitted" : "—", 2.6),
             new("Blockers / Next Day", e => string.Join("\n", L(e["blockers"]).Select(b => $"Blocker – {b["taskCode"]}: {b["blocker"]}").Concat(L(e["nextDay"]).Select(n => $"Next – {n["plan"]}"))), 1.8),
-        }, L(rep["employees"]).Where(e => I(e["totalAssigned"]) > 0 || I(e["testingPending"]) > 0 || Dbl(e["hours"]) > 0 || L(e["workSummary"]).Count > 0).ToList());
+        }, L(rep["employees"]).Where(e => I(e["totalAssigned"]) > 0 || I(e["testingPending"]) > 0 || I(e["hostingPending"]) > 0 || Dbl(e["hours"]) > 0 || L(e["workSummary"]).Count > 0).ToList());
         pdf.Section("Task-wise Report");
         pdf.Table(new List<PCol>
         {
@@ -44,6 +44,11 @@ public static class ReportEndpoints
         {
             pdf.Section("Testing Pending");
             pdf.Table(new List<PCol> { new("Task ID", t => t["code"], 0.8, Bold: true), new("Task", t => t["title"], 3.4), new("Tester", t => t["tester"], 1.4), new("Developer", t => t["employees"], 1.4), new("Deadline", t => FD(t["deadline"]), 0.8) }, L(rep["testingPending"]));
+        }
+        if (L(rep["hostingPending"]).Count > 0)
+        {
+            pdf.Section("Hosting Pending");
+            pdf.Table(new List<PCol> { new("Task ID", t => t["code"], 0.8, Bold: true), new("Task", t => t["title"], 3.4), new("Tester", t => t["tester"] ?? "—", 1.4), new("Developer", t => t["employees"], 1.4), new("Deadline", t => FD(t["deadline"]), 0.8) }, L(rep["hostingPending"]));
         }
         if (L(rep["pending"]).Count > 0)
         {
@@ -92,7 +97,7 @@ public static class ReportEndpoints
             string? S(Obj t, string k) => t[k] switch { DateOnly d => D.Ymd(d), string s => s, _ => null };
             string? Created(Obj t) => S(t, "startDate") ?? D.Ymd(D.DayOf((DateTime)t["createdAt"]!));
             string Cat(Obj t) => (string)t["statusCategory"]!;
-            bool Handed(Obj t) => Cat(t) is "REVIEW" or "TESTING";   // with the reviewer or tester, no longer the developer's open work
+            bool Handed(Obj t) => Cat(t) is "REVIEW" or "TESTING" or "HOSTING";   // with the reviewer or tester, or waiting for hosting: no longer the developer's open work
             bool In(string? s, string a, string b) => s != null && string.CompareOrdinal(s, a) >= 0 && string.CompareOrdinal(s, b) <= 0;
             var inPeriod = all.Where(t =>
             {
@@ -114,6 +119,7 @@ public static class ReportEndpoints
                 ["pending"] = open.Count(t => (Cat(t) == "WAITING" && (string)t["status"]! != "ON_HOLD") || Cat(t) == "OPEN"),
                 ["overdue"] = overdueCount, ["onHold"] = open.Count(t => (string)t["status"]! == "ON_HOLD"), ["awaitingReview"] = open.Count(t => Cat(t) == "REVIEW"),
                 ["testingPending"] = open.Count(t => Cat(t) == "TESTING" && (!personal || t["testerId"] is int tid && tid == me.Id)),
+                ["hostingPending"] = open.Count(t => Cat(t) == "HOSTING" && (!personal || (string?)t["hostingFromCategory"] != "TESTING" || t["testerId"] is int hid && hid == me.Id)),
                 ["completionPct"] = completed.Count + open.Count > 0 ? Num.R2(completed.Count * 100.0 / (completed.Count + open.Count)) : 0,
                 ["onTimeRate"] = completed.Count > 0 ? Num.R2(onTime * 100.0 / completed.Count) : null,
                 ["effortVariancePct"] = estC != 0 ? Num.R2((actC - estC) / estC * 100) : null,
@@ -177,7 +183,7 @@ public static class ReportEndpoints
                         ["hoursLogged"] = e["hoursLogged"], ["estimatedHours"] = e["estimatedHours"], ["actualHours"] = e["actualHours"], ["overdue"] = e["overdue"],
                     }).ToList(),
                     ["status"] = statusDist,
-                    ["pendingVsCompleted"] = new[] { new Obj { ["name"] = "Completed", ["value"] = completed.Count, ["key"] = "completed" }, new Obj { ["name"] = "Pending / Open", ["value"] = open.Count(t => !Handed(t)), ["key"] = "active" }, new Obj { ["name"] = "Under review", ["value"] = open.Count(t => Cat(t) == "REVIEW"), ["key"] = "review" }, new Obj { ["name"] = "Testing pending", ["value"] = cards["testingPending"], ["key"] = "testing" }, new Obj { ["name"] = "Overdue", ["value"] = overdueCount, ["key"] = "overdue" } },
+                    ["pendingVsCompleted"] = new[] { new Obj { ["name"] = "Completed", ["value"] = completed.Count, ["key"] = "completed" }, new Obj { ["name"] = "Pending / Open", ["value"] = open.Count(t => !Handed(t)), ["key"] = "active" }, new Obj { ["name"] = "Under review", ["value"] = open.Count(t => Cat(t) == "REVIEW"), ["key"] = "review" }, new Obj { ["name"] = "Testing pending", ["value"] = cards["testingPending"], ["key"] = "testing" }, new Obj { ["name"] = "Hosting pending", ["value"] = cards["hostingPending"], ["key"] = "hosting" }, new Obj { ["name"] = "Overdue", ["value"] = overdueCount, ["key"] = "overdue" } },
                     ["overdueBuckets"] = overdueBuckets, ["overdueByEmployee"] = overdueByEmp, ["departments"] = depts,
                     ["workload"] = workload.Values.Select(w => { w["remainingHours"] = Num.R2((double)w["remainingHours"]!); return w; }).OrderByDescending(w => (int)w["open"]!).ToList(),
                 },
@@ -189,7 +195,7 @@ public static class ReportEndpoints
         {
             var me = ctx.U();
             var users = await db.Users.AsNoTracking().Include(u => u.Department).Include(u => u.Manager).Where(u => u.Status == "ACTIVE").OrderBy(u => u.Name).ToListAsync();
-            var tasks = await TaskQuery.Run(db, me, new Dictionary<string, string?> { ["statusCategory"] = "OPEN,ACTIVE,WAITING,REVIEW,TESTING" });
+            var tasks = await TaskQuery.Run(db, me, new Dictionary<string, string?> { ["statusCategory"] = "OPEN,ACTIVE,WAITING,REVIEW,TESTING,HOSTING" });
             var today = D.Today();
             var ht = await db.TimeEntries.Where(e => e.EntryDate == today && e.Approval == "APPROVED").GroupBy(e => e.UserId).Select(g => new { g.Key, M = g.Sum(x => x.Minutes) }).ToDictionaryAsync(x => x.Key, x => x.M / 60.0);
             var ut = await db.TaskUpdates.Where(u => u.UpdateDate == today).GroupBy(u => u.UserId).Select(g => new { g.Key, C = g.Count() }).ToDictionaryAsync(x => x.Key, x => x.C);
@@ -200,14 +206,15 @@ public static class ReportEndpoints
             return HttpExt.Ok(users.Where(u => Perms.IsManager(me) || u.Id == me.Id || u.ManagerId == me.Id).Select(u =>
             {
                 var assigned = tasks.Where(t => Mine(t, u.Id)).ToList();
-                var mine = assigned.Where(t => (string)t["statusCategory"]! is not ("REVIEW" or "TESTING")).ToList();
+                var mine = assigned.Where(t => (string)t["statusCategory"]! is not ("REVIEW" or "TESTING" or "HOSTING")).ToList();
                 var testing = tasks.Where(t => (string)t["statusCategory"]! == "TESTING" && t["testerId"] is int x && x == u.Id).ToList();
+                var hosting = tasks.Where(t => (string)t["statusCategory"]! == "HOSTING" && ((string?)t["hostingFromCategory"] == "TESTING" ? t["testerId"] is int y && y == u.Id : Mine(t, u.Id))).ToList();
                 timers.TryGetValue(u.Id, out var tm);
                 return new Obj
                 {
                     ["id"] = u.Id, ["name"] = u.Name, ["designation"] = u.Designation, ["department"] = u.Department?.Name, ["manager"] = u.Manager?.Name, ["role"] = u.Role, ["availability"] = u.Availability,
                     ["open"] = mine.Count, ["overdue"] = mine.Count(t => t["isOverdue"] is true), ["inProgress"] = mine.Count(t => (string)t["statusCategory"]! == "ACTIVE"),
-                    ["review"] = assigned.Count(t => (string)t["statusCategory"]! == "REVIEW"), ["testing"] = testing.Count, ["critical"] = mine.Count(t => (string)t["priority"]! is "CRITICAL" or "HIGH"),
+                    ["review"] = assigned.Count(t => (string)t["statusCategory"]! == "REVIEW"), ["testing"] = testing.Count, ["hosting"] = hosting.Count, ["critical"] = mine.Count(t => (string)t["priority"]! is "CRITICAL" or "HIGH"),
                     ["remainingHours"] = Num.R2(mine.Sum(t => Math.Max(0, Dbl(t["estimatedHours"]) - Dbl(t["actualHours"])))),
                     ["hoursToday"] = Num.R2(ht.GetValueOrDefault(u.Id)), ["updatesToday"] = ut.GetValueOrDefault(u.Id),
                     ["timer"] = tm == null ? null : new { state = tm.State, task = new { code = tm.Task!.Code, title = tm.Task.Title } },
@@ -273,7 +280,7 @@ public static class ReportEndpoints
             if (fmt == "csv")
                 return Csv.Send(Csv.Build(new Csv.Col<Obj>[]
                 {
-                    new("Employee", e => e["name"]), new("Department", e => e["department"]), new("Assigned", e => e["assigned"]), new("Completed", e => e["completed"]), new("In Progress", e => e["inProgress"]), new("Under Review", e => e["underReview"]), new("Testing Pending", e => e["testingPending"]), new("Pending", e => e["pending"]),
+                    new("Employee", e => e["name"]), new("Department", e => e["department"]), new("Assigned", e => e["assigned"]), new("Completed", e => e["completed"]), new("In Progress", e => e["inProgress"]), new("Under Review", e => e["underReview"]), new("Testing Pending", e => e["testingPending"]), new("Hosting Pending", e => e["hostingPending"]), new("Pending", e => e["pending"]),
                     new("Overdue", e => e["overdue"]), new("On-time %", e => e["onTimeRate"]), new("Completion Rate %", e => e["completionRate"]), new("Schedule Adherence %", e => e["scheduleAdherence"]),
                     new("Est Hours", e => e["estimatedHours"]), new("Actual Hours", e => e["actualHours"]), new("Effort Variance %", e => e["effortVariancePct"]), new("Hours Logged", e => e["hoursLogged"]),
                 }, L(rep["employees"])), $"{fn}.csv");
@@ -286,19 +293,19 @@ public static class ReportEndpoints
                 new("On-time Completion", Pct(m["onTimeRate"])), new("Task Completion Rate", Pct(m["completionRate"])), new("Schedule Adherence", Pct(m["scheduleAdherence"])),
                 new("Effort Variance", m["effortVariancePct"] == null ? "—" : $"{(Dbl(m["effortVariancePct"]) > 0 ? "+" : "")}{Math.Round(Dbl(m["effortVariancePct"]), MidpointRounding.AwayFromZero)}%"),
                 new("Hours Logged", Hrs(m["hoursLogged"])), new("Avg Completion (days)", m["avgCompletionDays"] ?? "—"), new("Completed Late", m["delayedCompletions"]), new("Active Tasks", m["activeInPeriod"]),
-                new("In Progress (end)", m["inProgress"]), new("Under Review (end)", m["underReview"]), new("Testing Pending (end)", m["testingPending"], "#7C3AED"),
+                new("In Progress (end)", m["inProgress"]), new("Under Review (end)", m["underReview"]), new("Testing Pending (end)", m["testingPending"], "#7C3AED"), new("Hosting Pending (end)", m["hostingPending"], "#C026D3"),
             });
             pdf.Section("Employee Performance");
             pdf.Table(new List<PCol>
             {
-                new("Employee", e => e["name"], 1.6, Bold: true), new("Assigned", e => e["assigned"], 1, "center"), new("Completed", e => e["completed"], 1.2, "center"), new("Review", e => e["underReview"], 1, "center"), new("Testing", e => e["testingPending"], 1, "center"), new("Pending", e => e["pending"], 1, "center"),
-                new("Overdue", e => e["overdue"], 1, "center"), new("Cancelled", e => e["cancelled"], 1, "center"), new("On-time %", e => Pct(e["onTimeRate"]), 1, "center"),
-                new("Completion Rate", e => Pct(e["completionRate"]), 1.25, "center"), new("Schedule Adh.", e => Pct(e["scheduleAdherence"]), 1, "center"), new("Est. h", e => Hrs(e["estimatedHours"]), 1, "center"),
-                new("Actual h", e => Hrs(e["actualHours"]), 1, "center"), new("Effort Var.", e => e["effortVariancePct"] == null ? "—" : $"{Math.Round(Dbl(e["effortVariancePct"]), MidpointRounding.AwayFromZero)}%", 1, "center"),
-                new("Logged h", e => Hrs(e["hoursLogged"]), 1, "center"), new("Avg days", e => e["avgCompletionDays"] ?? "—", 1, "center"),
+                new("Employee", e => e["name"], 1.6, Bold: true), new("Assigned", e => e["assigned"], 1.15, "center"), new("Completed", e => e["completed"], 1.2, "center"), new("Review", e => e["underReview"], 0.9, "center"), new("Testing", e => e["testingPending"], 1, "center"), new("Hosting", e => e["hostingPending"], 1, "center"), new("Pending", e => e["pending"], 1, "center"),
+                new("Overdue", e => e["overdue"], 1, "center"), new("Cancelled", e => e["cancelled"], 1.2, "center"), new("On-time %", e => Pct(e["onTimeRate"]), 1, "center"),
+                new("Completion Rate", e => Pct(e["completionRate"]), 1.25, "center"), new("Schedule Adh.", e => Pct(e["scheduleAdherence"]), 1.15, "center"), new("Est. h", e => Hrs(e["estimatedHours"]), 0.8, "center"),
+                new("Actual h", e => Hrs(e["actualHours"]), 0.95, "center"), new("Effort Var.", e => e["effortVariancePct"] == null ? "—" : $"{Math.Round(Dbl(e["effortVariancePct"]), MidpointRounding.AwayFromZero)}%", 1, "center"),
+                new("Logged h", e => Hrs(e["hoursLogged"]), 1, "center"), new("Avg days", e => e["avgCompletionDays"] ?? "—", 0.8, "center"),
             }, L(rep["employees"]));
             pdf.Section("Project-wise Performance");
-            pdf.Table(new List<PCol> { new("Project", e => e["name"], 2, Bold: true), new("Active", e => e["activeInPeriod"], 1, "center"), new("Completed", e => e["completed"], 1, "center"), new("Review", e => e["underReview"], 1, "center"), new("Testing", e => e["testingPending"], 1, "center"), new("Pending", e => e["pending"], 1, "center"), new("Overdue", e => e["overdue"], 1, "center"), new("On-time %", e => Pct(e["onTimeRate"]), 1, "center"), new("Hours Logged", e => Hrs(e["hoursLogged"]), 1, "center") }, L(rep["projects"]));
+            pdf.Table(new List<PCol> { new("Project", e => e["name"], 2, Bold: true), new("Active", e => e["activeInPeriod"], 1, "center"), new("Completed", e => e["completed"], 1, "center"), new("Review", e => e["underReview"], 1, "center"), new("Testing", e => e["testingPending"], 1, "center"), new("Hosting", e => e["hostingPending"], 1, "center"), new("Pending", e => e["pending"], 1, "center"), new("Overdue", e => e["overdue"], 1, "center"), new("On-time %", e => Pct(e["onTimeRate"]), 1, "center"), new("Hours Logged", e => Hrs(e["hoursLogged"]), 1, "center") }, L(rep["projects"]));
             pdf.Section("Task Register");
             pdf.Table(new List<PCol>
             {
@@ -326,7 +333,7 @@ public static class ReportEndpoints
                 pdf.Y += 6;
                 pdf.Kpis(new List<Kpi>
                 {
-                    new("Assigned", Z("assigned")), new("Completed", Z("completed"), "#059669"), new("Under Review", Z("underReview")), new("Testing Pending", Z("testingPending"), "#7C3AED"), new("Pending", Z("pending")), new("Overdue", Z("overdue"), "#DC2626"), new("Cancelled", Z("cancelled")),
+                    new("Assigned", Z("assigned")), new("Completed", Z("completed"), "#059669"), new("Under Review", Z("underReview")), new("Testing Pending", Z("testingPending"), "#7C3AED"), new("Hosting Pending", Z("hostingPending"), "#C026D3"), new("Pending", Z("pending")), new("Overdue", Z("overdue"), "#DC2626"), new("Cancelled", Z("cancelled")),
                     new("On-time Rate", Pct(m.GetValueOrDefault("onTimeRate"))), new("Completion Rate", Pct(m.GetValueOrDefault("completionRate"))), new("Schedule Adherence", Pct(m.GetValueOrDefault("scheduleAdherence"))),
                     new("Avg Completion", m.GetValueOrDefault("avgCompletionDays") is { } ad ? $"{ad} d" : "—"), new("Est. Hours", Hrs(m.GetValueOrDefault("estimatedHours"))),
                     new("Actual Hours", Hrs(m.GetValueOrDefault("actualHours"))), new("Effort Variance", m.GetValueOrDefault("effortVariancePct") is { } ev ? $"{Math.Round(Dbl(ev), MidpointRounding.AwayFromZero)}%" : "—"),
@@ -393,13 +400,13 @@ public static class ReportEndpoints
             var pdf = await Pdf.For(db, title, $"{list.Count} tasks");
             pdf.Kpis(new List<Kpi>
             {
-                new("Tasks", list.Count), new("Completed", list.Count(t => (string)t["statusCategory"]! == "DONE"), "#059669"), new("Open", list.Count(t => Statuses.IsOpen((string)t["statusCategory"]!))), new("Under Review", list.Count(t => (string)t["statusCategory"]! == "REVIEW")), new("Testing Pending", list.Count(t => (string)t["statusCategory"]! == "TESTING"), "#7C3AED"),
+                new("Tasks", list.Count), new("Completed", list.Count(t => (string)t["statusCategory"]! == "DONE"), "#059669"), new("Open", list.Count(t => Statuses.IsOpen((string)t["statusCategory"]!))), new("Under Review", list.Count(t => (string)t["statusCategory"]! == "REVIEW")), new("Testing Pending", list.Count(t => (string)t["statusCategory"]! == "TESTING"), "#7C3AED"), new("Hosting Pending", list.Count(t => (string)t["statusCategory"]! == "HOSTING"), "#C026D3"),
                 new("Overdue", list.Count(t => t["isOverdue"] is true), "#DC2626"), new("Est. Hours", Hrs(list.Sum(t => Dbl(t["estimatedHours"])))), new("Actual Hours", Hrs(list.Sum(t => Dbl(t["actualHours"])))),
             });
             pdf.Table(new List<PCol>
             {
                 new("Task ID", t => t["code"], 0.95, Bold: true), new("Employee", t => (t["assignee"] as Obj)?["name"] ?? t["legacyAssigneeName"] ?? "", 1.1), new("Task", t => t["title"], 2.4),
-                new("Project", t => (t["project"] as Obj)?["name"] ?? "", 0.9), new("Priority", t => t["priority"], 0.6), new("Status", t => (string)t["statusCategory"]! == "TESTING" && t["tester"] is Obj tr ? $"{t["statusLabel"]} ({tr["name"]})" : t["statusLabel"], 0.95),
+                new("Project", t => (t["project"] as Obj)?["name"] ?? "", 0.9), new("Priority", t => t["priority"], 0.6), new("Status", t => ((string)t["statusCategory"]! == "TESTING" || (string?)t["hostingFromCategory"] == "TESTING") && t["tester"] is Obj tr ? $"{t["statusLabel"]} ({tr["name"]})" : t["statusLabel"], 0.95),
                 new("Start", t => FD(t["startDate"]), 0.75), new("Planned", t => FD(t["plannedEndDate"]), 0.75), new("Revised", t => FD(t["revisedEndDate"]), 0.75),
                 new("Est", t => Hrs(t["estimatedHours"]), 0.4, "center"), new("Act", t => Hrs(t["actualHours"]), 0.4, "center"),
                 new("Delay", t => I(t["delayDays"]) > 0 ? t["delayDays"] : "", 0.42, "center", Color: t => Red(t, "delayDays")), new("%", t => $"{t["progress"]}%", 0.42, "center"),

@@ -137,7 +137,7 @@ function Statuses() {
       <Modal open={!!edit} onClose={() => setEdit(null)} title={edit?.id ? 'Edit status' : 'New status'} size="sm" footer={<><button className="btn-secondary" onClick={() => setEdit(null)}>Cancel</button><button className="btn-primary" onClick={save}>Save</button></>}>
         {edit && <div className="space-y-3">
           <Field label="Label" required><input className="input" value={edit.label} onChange={(e) => setEdit({ ...edit, label: e.target.value })} /></Field>
-          <Field label="Category" hint={edit.isSystem ? 'Category of system statuses is fixed.' : undefined}><select className="input" disabled={edit.isSystem} value={edit.category} onChange={(e) => setEdit({ ...edit, category: e.target.value })}>{[...CATS, ...(edit.category === 'TESTING' ? ['TESTING'] : [])].map((c) => <option key={c}>{c}</option>)}</select></Field>
+          <Field label="Category" hint={edit.isSystem ? 'Category of system statuses is fixed.' : undefined}><select className="input" disabled={edit.isSystem} value={edit.category} onChange={(e) => setEdit({ ...edit, category: e.target.value })}>{[...CATS, ...(['TESTING', 'HOSTING'].includes(edit.category) ? [edit.category] : [])].map((c) => <option key={c}>{c}</option>)}</select></Field>
           <div className="grid grid-cols-2 gap-3">
             <Field label="Colour"><input type="color" className="input h-10 p-1" value={edit.color} onChange={(e) => setEdit({ ...edit, color: e.target.value })} /></Field>
             <Field label="Sort order"><input type="number" className="input" value={edit.sortOrder} onChange={(e) => setEdit({ ...edit, sortOrder: e.target.value })} /></Field>

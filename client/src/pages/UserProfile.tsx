@@ -40,6 +40,7 @@ export function EmployeePerformance({ userId }: { userId: number }) {
         <Kpi label="Completed" value={m.completed ?? 0} tone="green" />
         <Kpi label="Under review" value={m.underReview ?? 0} tone="cyan" />
         <Kpi label="Testing pending" value={m.testingPending ?? 0} tone="violet" hint="waiting for this person to test" />
+        <Kpi label="Hosting pending" value={m.hostingPending ?? 0} tone="violet" hint="waiting for hosting" />
         <Kpi label="Pending" value={m.pending ?? 0} tone="amber" />
         <Kpi label="Overdue" value={m.overdue ?? 0} tone="red" />
         <Kpi label="Cancelled" value={m.cancelled ?? 0} tone="slate" />
