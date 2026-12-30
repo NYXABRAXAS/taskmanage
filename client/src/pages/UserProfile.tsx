@@ -38,6 +38,8 @@ export function EmployeePerformance({ userId }: { userId: number }) {
       <div className="grid grid-cols-2 gap-3 md:grid-cols-4 xl:grid-cols-6">
         <Kpi label="Tasks assigned" value={m.assigned ?? 0} />
         <Kpi label="Completed" value={m.completed ?? 0} tone="green" />
+        <Kpi label="Under review" value={m.underReview ?? 0} tone="cyan" />
+        <Kpi label="Testing pending" value={m.testingPending ?? 0} tone="violet" hint="waiting for this person to test" />
         <Kpi label="Pending" value={m.pending ?? 0} tone="amber" />
         <Kpi label="Overdue" value={m.overdue ?? 0} tone="red" />
         <Kpi label="Cancelled" value={m.cancelled ?? 0} tone="slate" />

@@ -2,10 +2,11 @@ import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import toast from 'react-hot-toast';
-import { ListChecks, Download, Columns3, Filter, X, Plus, ArrowUpDown, ArrowUp, ArrowDown, Search, Archive, Trash2 } from 'lucide-react';
+import { ListChecks, Download, Columns3, Filter, X, Plus, ArrowUpDown, ArrowUp, ArrowDown, Search, Archive, Trash2, CheckCircle2, FlaskConical } from 'lucide-react';
 import { api, download } from '../lib/api';
 import { useAuth } from '../context/AuthContext';
 import { Card, PageHeader, Loading, Empty, StatusBadge, PriorityBadge, Progress, Pagination, useLookups, useDirectory, Dropdown, MenuItem, confirmDialog, cx, Tabs } from '../components/ui';
+import { ForwardTestingModal } from '../components/TaskActions';
 import { fmtDate, fmtHours } from '../lib/format';
 import type { Paged, Task } from '../lib/types';
 
@@ -15,14 +16,14 @@ const COLS = [
   { key: 'plannedEndDate', label: 'Planned End', sort: 'plannedEndDate' }, { key: 'revisedEndDate', label: 'Revised Date', sort: 'revisedEndDate' },
   { key: 'status', label: 'Status', sort: 'status' }, { key: 'estimatedHours', label: 'Est. Hrs', sort: 'estimatedHours' }, { key: 'actualHours', label: 'Actual Hrs', sort: 'actualHours' },
   { key: 'delayDays', label: 'Delay Days', sort: 'delayDays' }, { key: 'progress', label: 'Completion %', sort: 'progress' }, { key: 'latestRemark', label: 'Latest Remarks' },
-  { key: 'actualCompletionDate', label: 'Closed On', sort: 'actualCompletionDate', hidden: true }, { key: 'department', label: 'Department', hidden: true }, { key: 'legacyTaskId', label: 'Legacy ID', hidden: true },
+  { key: 'actualCompletionDate', label: 'Closed On', sort: 'actualCompletionDate', hidden: true }, { key: 'department', label: 'Department', hidden: true }, { key: 'legacyTaskId', label: 'Legacy ID', hidden: true }, { key: 'tester', label: 'Tester', sort: 'tester', hidden: true },
 ] as const;
 type ColKey = (typeof COLS)[number]['key'];
 const LS = 'ph.tasks.cols';
 
 const VIEWS = [
   { value: '', label: 'All' }, { value: 'active', label: 'Open' }, { value: 'inprogress', label: 'In Progress' }, { value: 'pending', label: 'Pending' },
-  { value: 'overdue', label: 'Overdue' }, { value: 'review', label: 'Awaiting Review' }, { value: 'onhold', label: 'On Hold' }, { value: 'completed', label: 'Completed' }, { value: 'closed', label: 'Closed' },
+  { value: 'overdue', label: 'Overdue' }, { value: 'review', label: 'Awaiting Review' }, { value: 'testing', label: 'Testing Pending' }, { value: 'onhold', label: 'On Hold' }, { value: 'completed', label: 'Completed' }, { value: 'closed', label: 'Closed' },
 ];
 
 export default function AllTasks() {
@@ -36,6 +37,7 @@ export default function AllTasks() {
   const [showFilters, setShowFilters] = useState(false);
   const [q, setQ] = useState(params.q || '');
   const [sel, setSel] = useState<number[]>([]);
+  const [fwd, setFwd] = useState<Task | null>(null);
   const [visible, setVisible] = useState<ColKey[]>(() => {
     try { const v = JSON.parse(localStorage.getItem(LS) || 'null'); if (Array.isArray(v)) return v; } catch { /* */ }
     return COLS.filter((c) => !(c as any).hidden).map((c) => c.key);
@@ -64,15 +66,33 @@ export default function AllTasks() {
     const r = await confirmDialog({ title: `Bulk update ${sel.length} task(s)`, message: action === 'delete' ? 'Deleted tasks are hidden but kept in the audit history (soft delete).' : 'This change is recorded in each task\'s history.', danger: action === 'delete', reason: action === 'delete' ? 'required' : needsReason, confirmText: 'Apply' });
     if (r.ok) bulk.mutate({ action, value, reason: r.reason });
   };
+  const approve = useMutation({
+    mutationFn: ({ id, comment }: { id: number; comment?: string }) => api.post(`/tasks/${id}/approve`, { comment }),
+    onSuccess: () => { toast.success('Task approved & completed'); ['tasks', 'dashboard'].forEach((k) => qc.invalidateQueries({ queryKey: [k] })); },
+    onError: (e: any) => toast.error(e.message),
+  });
+  const doApprove = async (t: Task) => {
+    const r = await confirmDialog({ title: t.testResult ? `Approve ${t.code}?` : `Approve ${t.code} directly, without testing?`, message: 'The task will be marked as completed.', reason: true, reasonLabel: 'Comment (optional)', confirmText: 'Approve' });
+    if (r.ok) approve.mutate({ id: t.id, comment: r.reason });
+  };
+  // shown under the task name: the last table column is often scrolled out of view
+  const reviewActions = (t: Task) => can('TASK_REVIEW') && ['REVIEW', 'TESTING'].includes(t.statusCategory) && (
+    <div className="mt-1.5 flex flex-wrap gap-1.5">
+      {t.statusCategory === 'REVIEW' ? <>
+        <button className="btn-primary btn-sm" onClick={() => setFwd(t)}><FlaskConical className="h-3.5 w-3.5" />{t.testResult ? 'Test again' : 'Forward to testing'}</button>
+        <button className="btn-success btn-sm" onClick={() => doApprove(t)}><CheckCircle2 className="h-3.5 w-3.5" />{t.testResult ? 'Approve' : 'Approve directly'}</button>
+      </> : <button className="btn-secondary btn-sm" onClick={() => setFwd(t)}>Change tester</button>}
+    </div>
+  );
   const exportAs = (format: string) => download('/reports/tasks/export', { ...params, format, page: undefined, pageSize: undefined } as any).catch((e) => toast.error(e.message));
 
   const items = data?.items || [];
   const allSel = items.length > 0 && items.every((t) => sel.includes(t.id));
-  const show = (k: ColKey) => visible.includes(k);
+  const show = (k: ColKey) => visible.includes(k) || (k === 'tester' && params.view === 'testing');
   const statuses = lk?.statuses || [];
   const chipLabel = (k: string) => {
     const v = params[k];
-    if (k === 'assigneeId') return `Employee: ${v.split(',').map((x) => people?.find((p) => String(p.id) === x)?.name || x).join(', ')}`;
+    if (k === 'assigneeId') return `${params.view === 'testing' ? 'Tester' : 'Employee'}: ${v.split(',').map((x) => people?.find((p) => String(p.id) === x)?.name || x).join(', ')}`;
     if (k === 'departmentId') return `Dept: ${lk?.departments.find((d) => String(d.id) === v)?.name || v}`;
     if (k === 'projectId') return `Project: ${lk?.projects.find((d) => String(d.id) === v)?.name || v}`;
     if (k === 'status') return `Status: ${v.split(',').map((x) => statuses.find((s) => s.key === x)?.label || x).join(', ')}`;
@@ -130,7 +150,7 @@ export default function AllTasks() {
         {sel.length > 0 && isManager && (
           <div className="flex flex-wrap items-center gap-2 border-b border-brand-100 bg-brand-50 px-3 py-2 text-sm">
             <b className="text-brand-800">{sel.length} selected</b>
-            <select className="input w-auto py-1 text-xs" defaultValue="" onChange={(e) => { if (e.target.value) doBulk('status', e.target.value); e.target.value = ''; }}><option value="">Set status…</option>{statuses.filter((s) => s.active).map((s) => <option key={s.key} value={s.key}>{s.label}</option>)}</select>
+            <select className="input w-auto py-1 text-xs" defaultValue="" onChange={(e) => { if (e.target.value) doBulk('status', e.target.value); e.target.value = ''; }}><option value="">Set status…</option>{statuses.filter((s) => s.active && s.category !== 'TESTING').map((s) => <option key={s.key} value={s.key}>{s.label}</option>)}</select>
             <select className="input w-auto py-1 text-xs" defaultValue="" onChange={(e) => { if (e.target.value) doBulk('priority', e.target.value); e.target.value = ''; }}><option value="">Set priority…</option>{['CRITICAL', 'HIGH', 'MEDIUM', 'LOW'].map((p) => <option key={p} value={p}>{p}</option>)}</select>
             <select className="input w-auto py-1 text-xs" defaultValue="" onChange={(e) => { if (e.target.value) doBulk('assignee', e.target.value); e.target.value = ''; }}><option value="">Reassign to…</option>{people?.filter((p) => p.status === 'ACTIVE').map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</select>
             <input type="date" className="input w-auto py-1 text-xs" title="Set revised end date" onChange={(e) => { if (e.target.value) doBulk('revisedEndDate', e.target.value); }} />
@@ -163,13 +183,13 @@ export default function AllTasks() {
                     {isManager && <td className="td"><input type="checkbox" className="accent-brand-600" checked={sel.includes(t.id)} onChange={() => setSel((s) => (s.includes(t.id) ? s.filter((x) => x !== t.id) : [...s, t.id]))} /></td>}
                     {show('code') && <td className="td whitespace-nowrap"><Link to={`/tasks/${t.id}`} className="font-mono text-xs font-semibold text-brand-600 hover:underline">{t.code}</Link>{t.sourceSheet && <span className="ml-1 chip bg-slate-100 px-1 text-[9px] text-slate-500">XLS</span>}</td>}
                     {show('assignee') && <td className="td whitespace-nowrap text-slate-700">{t.assignee?.name || <span className="text-slate-400">{t.legacyAssigneeName || '—'}</span>}{!!t.members?.length && <span className="ml-1 text-xs text-slate-400">+{t.members.length}</span>}</td>}
-                    {show('title') && <td className="td min-w-[240px] max-w-[380px]"><Link to={`/tasks/${t.id}`} className="line-clamp-2 font-medium text-slate-800 hover:text-brand-700">{t.title}</Link></td>}
+                    {show('title') && <td className="td min-w-[240px] max-w-[380px]"><Link to={`/tasks/${t.id}`} className="line-clamp-2 font-medium text-slate-800 hover:text-brand-700">{t.title}</Link>{reviewActions(t)}</td>}
                     {show('project') && <td className="td whitespace-nowrap text-slate-600">{t.project?.name || '—'}</td>}
                     {show('priority') && <td className="td"><PriorityBadge p={t.priority} /></td>}
                     {show('startDate') && <td className="td whitespace-nowrap text-slate-600">{fmtDate(t.startDate)}</td>}
                     {show('plannedEndDate') && <td className="td whitespace-nowrap text-slate-600">{fmtDate(t.plannedEndDate)}</td>}
                     {show('revisedEndDate') && <td className="td whitespace-nowrap text-slate-600">{fmtDate(t.revisedEndDate)}</td>}
-                    {show('status') && <td className="td"><StatusBadge label={t.statusLabel} color={t.statusColor} />{t.isOverdue && <span className="ml-1 chip bg-rose-600 text-white">Overdue</span>}</td>}
+                    {show('status') && <td className="td"><StatusBadge label={t.statusLabel} color={t.statusColor} />{t.statusCategory === 'TESTING' && t.tester && <p className="mt-0.5 whitespace-nowrap text-[11px] text-violet-700">with {t.tester.name}</p>}{t.statusCategory === 'REVIEW' && t.testResult && <p className={cx('mt-0.5 whitespace-nowrap text-[11px]', t.testResult === 'PASSED' ? 'text-emerald-700' : 'text-rose-600')}>Testing {t.testResult.toLowerCase()}</p>}{t.isOverdue && <span className="ml-1 chip bg-rose-600 text-white">Overdue</span>}</td>}
                     {show('estimatedHours') && <td className="td text-right tabular-nums">{fmtHours(t.estimatedHours)}</td>}
                     {show('actualHours') && <td className="td text-right tabular-nums">{fmtHours(t.actualHours)}</td>}
                     {show('delayDays') && <td className={cx('td text-right tabular-nums', t.delayDays > 0 ? 'font-semibold text-rose-600' : 'text-slate-400')}>{t.delayDays || 0}</td>}
@@ -178,7 +198,9 @@ export default function AllTasks() {
                     {show('actualCompletionDate') && <td className="td whitespace-nowrap text-slate-600">{fmtDate(t.actualCompletionDate)}</td>}
                     {show('department') && <td className="td whitespace-nowrap text-slate-600">{t.department?.name || '—'}</td>}
                     {show('legacyTaskId') && <td className="td whitespace-nowrap font-mono text-xs text-slate-500">{t.legacyTaskId || '—'}</td>}
+                    {show('tester') && <td className="td whitespace-nowrap text-slate-700">{t.tester?.name || '—'}</td>}
                     <td className="td whitespace-nowrap text-right">
+                      {!show('title') && reviewActions(t)}
                       <button className="btn-ghost btn-sm" onClick={() => nav(`/tasks/${t.id}`)}>Open</button>
                       {can('TASK_EDIT_ANY') && <button className="btn-ghost btn-sm" onClick={() => nav(`/tasks/${t.id}/edit`)}>Edit</button>}
                     </td>
@@ -190,6 +212,7 @@ export default function AllTasks() {
         )}
         <Pagination page={page} pageSize={pageSize} total={data?.total || 0} onPage={(p) => update({ page: String(p) })} onPageSize={(n) => update({ pageSize: String(n), page: undefined })} />
       </Card>
+      <ForwardTestingModal task={fwd} onClose={() => setFwd(null)} />
     </div>
   );
 }

@@ -821,6 +821,9 @@ namespace ProHorizon.TaskPortal.Data.Migrations
                     b.Property<DateOnly?>("RevisedEndDate")
                         .HasColumnType("date");
 
+                    b.Property<DateTime?>("SentToTestingAt")
+                        .HasColumnType("datetime2");
+
                     b.Property<string>("SourceSheet")
                         .HasMaxLength(60)
                         .HasColumnType("nvarchar(60)");
@@ -839,6 +842,13 @@ namespace ProHorizon.TaskPortal.Data.Migrations
                     b.PrimitiveCollection<string>("Tags")
                         .IsRequired()
                         .HasColumnType("nvarchar(max)");
+
+                    b.Property<string>("TestResult")
+                        .HasMaxLength(10)
+                        .HasColumnType("nvarchar(10)");
+
+                    b.Property<int?>("TesterId")
+                        .HasColumnType("int");
 
                     b.Property<string>("Title")
                         .IsRequired()
@@ -868,6 +878,8 @@ namespace ProHorizon.TaskPortal.Data.Migrations
                     b.HasIndex("RecurringTaskId");
 
                     b.HasIndex("Status");
+
+                    b.HasIndex("TesterId");
 
                     b.HasIndex("DeletedAt", "IsArchived");
 
@@ -1367,6 +1379,11 @@ namespace ProHorizon.TaskPortal.Data.Migrations
                         .HasForeignKey("RecurringTaskId")
                         .OnDelete(DeleteBehavior.Restrict);
 
+                    b.HasOne("ProHorizon.TaskPortal.Data.User", "Tester")
+                        .WithMany()
+                        .HasForeignKey("TesterId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
                     b.Navigation("Assignee");
 
                     b.Navigation("Category");
@@ -1378,6 +1395,8 @@ namespace ProHorizon.TaskPortal.Data.Migrations
                     b.Navigation("Project");
 
                     b.Navigation("RecurringTask");
+
+                    b.Navigation("Tester");
                 });
 
             modelBuilder.Entity("ProHorizon.TaskPortal.Data.TaskUpdate", b =>

@@ -1,6 +1,6 @@
 export type Role = 'SUPER_ADMIN' | 'ADMIN' | 'EMPLOYEE';
 export type Priority = 'CRITICAL' | 'HIGH' | 'MEDIUM' | 'LOW';
-export type StatusCategory = 'OPEN' | 'ACTIVE' | 'WAITING' | 'REVIEW' | 'DONE' | 'CLOSED';
+export type StatusCategory = 'OPEN' | 'ACTIVE' | 'WAITING' | 'REVIEW' | 'TESTING' | 'DONE' | 'CLOSED';
 
 export interface User {
   id: number; employeeId: string; name: string; email: string; mobile?: string | null; departmentId?: number | null;
@@ -28,6 +28,7 @@ export interface Task {
   statusCategory: StatusCategory; progress: number; remarks?: string | null; tags: string[]; deadline?: string | null; actualHours?: number | null;
   trackedHours?: number | null; legacyActualHours?: number | null; legacyDelayDays?: number | null; legacyProductivity?: number | null; delayDays: number; isOverdue: boolean; effortVariancePct?: number | null;
   latestRemark?: string | null; lastUpdatedAt?: string | null; isArchived: boolean; deletedAt?: string | null; acceptedAt?: string | null; submittedAt?: string | null;
+  tester?: Brief | null; testerId?: number | null; sentToTestingAt?: string | null; testResult?: 'PASSED' | 'FAILED' | null;
   createdAt: string; updatedAt: string; lastActivityAt?: string;
 }
 export interface Paged<T> { items: T[]; total: number; page: number; pageSize: number }

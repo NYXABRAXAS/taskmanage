@@ -17,8 +17,12 @@ public static class TaskQuery
         if (archived == "1") q = q.Where(t => t.IsArchived);
         if (deleted == "1") q = q.Where(t => t.DeletedAt != null);
         var aids = Ids(F("assigneeId"));
-        if (aids.Count > 0) q = q.Where(t => (t.AssigneeId != null && aids.Contains(t.AssigneeId.Value)) || t.Assignments.Any(a => aids.Contains(a.UserId) && a.Active));
-        if (F("mine") == "1") q = q.Where(t => t.AssigneeId == user.Id || t.Assignments.Any(a => a.UserId == user.Id && a.Active));
+        // the testing queue lists tasks under the tester's name; elsewhere a person's tasks also include those waiting for their testing
+        var testKeys = st.KeysIn("TESTING"); var testingView = F("view") == "testing";
+        if (aids.Count > 0 && testingView) q = q.Where(t => t.TesterId != null && aids.Contains(t.TesterId.Value));
+        else if (aids.Count > 0) q = q.Where(t => (t.TesterId != null && testKeys.Contains(t.Status) && aids.Contains(t.TesterId.Value)) || (t.AssigneeId != null && aids.Contains(t.AssigneeId.Value)) || t.Assignments.Any(a => aids.Contains(a.UserId) && a.Active));
+        if (F("mine") == "1" && testingView) q = q.Where(t => t.TesterId == user.Id);
+        else if (F("mine") == "1") q = q.Where(t => (t.TesterId == user.Id && testKeys.Contains(t.Status)) || t.AssigneeId == user.Id || t.Assignments.Any(a => a.UserId == user.Id && a.Active));
         var deps = Ids(F("departmentId")); if (deps.Count > 0) q = q.Where(t => t.DepartmentId != null && deps.Contains(t.DepartmentId.Value));
         var prj = Ids(F("projectId")); if (prj.Count > 0) q = q.Where(t => t.ProjectId != null && prj.Contains(t.ProjectId.Value));
         var idl = Ids(F("ids")); if (idl.Count > 0) q = q.Where(t => idl.Contains(t.Id));
@@ -34,8 +38,8 @@ public static class TaskQuery
         var cats = Csv(F("statusCategory"));
         string[]? viewCats = view switch
         {
-            "completed" => new[] { "DONE" }, "pending" => new[] { "WAITING", "OPEN" }, "active" => new[] { "OPEN", "ACTIVE", "WAITING" } /* under review has its own list */,
-            "review" => new[] { "REVIEW" }, "inprogress" => new[] { "ACTIVE" }, "closed" => new[] { "CLOSED" }, "overdue" => new[] { "OPEN", "ACTIVE", "WAITING", "REVIEW" }, _ => null,
+            "completed" => new[] { "DONE" }, "pending" => new[] { "WAITING", "OPEN" }, "active" => new[] { "OPEN", "ACTIVE", "WAITING" } /* under review and testing have their own lists */,
+            "review" => new[] { "REVIEW" }, "testing" => new[] { "TESTING" }, "inprogress" => new[] { "ACTIVE" }, "closed" => new[] { "CLOSED" }, "overdue" => new[] { "OPEN", "ACTIVE", "WAITING", "REVIEW", "TESTING" }, _ => null,
         };
         var allCats = cats.Concat(viewCats ?? Array.Empty<string>()).ToList();
         if (allCats.Count > 0)
@@ -78,7 +82,7 @@ public static class TaskQuery
         static T? Pick<T>(Dictionary<int, T> d, int? id) where T : class => id is int i && d.TryGetValue(i, out var v) ? v : null;
         foreach (var r in rows)
         {
-            r.Assignee = Pick(users, r.AssigneeId); r.CreatedBy = Pick(users, r.CreatedById);
+            r.Assignee = Pick(users, r.AssigneeId); r.CreatedBy = Pick(users, r.CreatedById); r.Tester = Pick(users, r.TesterId);
             r.Project = Pick(projects, r.ProjectId); r.Department = Pick(departments, r.DepartmentId); r.Category = Pick(categories, r.CategoryId);
             r.Assignments = byTask.TryGetValue(r.Id, out var al) ? al : new();
             foreach (var a in r.Assignments) a.User = Pick(users, a.UserId);
@@ -112,6 +116,7 @@ public static class TaskQuery
         object? Get(Obj t) => sortKey switch
         {
             "assignee" => (t["assignee"] as Obj)?["name"] ?? "",
+            "tester" => (t["tester"] as Obj)?["name"] ?? "",
             "project" => (t["project"] as Obj)?["name"] ?? "",
             "priority" => Array.IndexOf(pr, t["priority"]),
             "status" => t["statusLabel"],

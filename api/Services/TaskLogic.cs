@@ -50,9 +50,9 @@ public static class TaskLogic
             ["startDate"] = t.StartDate, ["plannedEndDate"] = t.PlannedEndDate, ["revisedEndDate"] = t.RevisedEndDate, ["actualCompletionDate"] = t.ActualCompletionDate,
             ["priority"] = t.Priority, ["estimatedHours"] = est, ["legacyActualHours"] = Num.D(t.LegacyActualHours), ["legacyDelayDays"] = t.LegacyDelayDays,
             ["legacyProductivity"] = Num.D(t.LegacyProductivity), ["status"] = t.Status, ["progress"] = t.Progress, ["remarks"] = t.Remarks, ["tags"] = t.Tags,
-            ["acceptedAt"] = t.AcceptedAt, ["submittedAt"] = t.SubmittedAt, ["lastActivityAt"] = t.LastActivityAt, ["isArchived"] = t.IsArchived,
+            ["acceptedAt"] = t.AcceptedAt, ["submittedAt"] = t.SubmittedAt, ["testerId"] = t.TesterId, ["sentToTestingAt"] = t.SentToTestingAt, ["testResult"] = t.TestResult, ["lastActivityAt"] = t.LastActivityAt, ["isArchived"] = t.IsArchived,
             ["deletedAt"] = t.DeletedAt, ["deletedById"] = t.DeletedById, ["recurringTaskId"] = t.RecurringTaskId, ["createdAt"] = t.CreatedAt, ["updatedAt"] = t.UpdatedAt,
-            ["assignee"] = Brief(t.Assignee),
+            ["assignee"] = Brief(t.Assignee), ["tester"] = Brief(t.Tester),
             ["project"] = t.Project == null ? null : new Obj { ["id"] = t.Project.Id, ["name"] = t.Project.Name, ["client"] = t.Project.Client },
             ["department"] = t.Department == null ? null : new Obj { ["id"] = t.Department.Id, ["name"] = t.Department.Name },
             ["category"] = t.Category == null ? null : new Obj { ["id"] = t.Category.Id, ["name"] = t.Category.Name },
@@ -70,15 +70,17 @@ public static class TaskLogic
         IQueryable<TaskItem> q = db.Tasks;
         if (!includeDeleted) q = q.Where(t => t.DeletedAt == null);
         if (!includeArchived) q = q.Where(t => !t.IsArchived);
-        if (!Perms.SeesAll(u)) q = q.Where(t => t.AssigneeId == u.Id || t.Assignments.Any(a => a.UserId == u.Id && a.Active));
+        if (!Perms.SeesAll(u)) q = q.Where(t => t.AssigneeId == u.Id || t.TesterId == u.Id || t.Assignments.Any(a => a.UserId == u.Id && a.Active));
         return q;
     }
     public static async Task<bool> CanView(AppDb db, User u, TaskItem t)
     {
-        if (Perms.SeesAll(u) || t.AssigneeId == u.Id) return true;
+        if (Perms.SeesAll(u) || t.AssigneeId == u.Id || t.TesterId == u.Id) return true;
         return await IsMember(db, u.Id, t.Id);
     }
     public static Task<bool> IsMember(AppDb db, int userId, int taskId) => db.TaskAssignments.AnyAsync(a => a.TaskId == taskId && a.UserId == userId && a.Active);
+    /// <summary>True while the task waits for this user's testing (the tester may log time, add files and record the result).</summary>
+    public static bool IsTester(TaskItem t, int userId, StatusSet st) => t.TesterId == userId && st.CatOrNull(t.Status) == "TESTING";
     public static async Task<List<int?>> Team(AppDb db, int taskId) =>
         (await db.TaskAssignments.Where(a => a.TaskId == taskId && a.Active).Select(a => a.UserId).ToListAsync()).Select(x => (int?)x).ToList();
 

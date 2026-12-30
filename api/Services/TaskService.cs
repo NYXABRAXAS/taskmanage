@@ -13,12 +13,14 @@ public class NewTask
 
 public static class TaskService
 {
+    public const string NeedsTester = "To send a task to testing, open it under review and use “Forward to testing” to choose the tester.";
     public static string Link(TaskItem t) => $"/tasks/{t.Id}";
 
     /// <summary>Create a task with assignments, audit and notifications. ctx/actor may be null (scheduler).</summary>
     public static async Task<TaskItem> Create(AppDb db, HttpContext? ctx, User? actor, NewTask d, bool notifyUsers = true)
     {
         var st = await Statuses.Get(db);
+        if (d.Status != null && st.CatOrNull(d.Status) == "TESTING") throw ApiException.Bad(NeedsTester);
         var status = d.Status != null && st.Map.ContainsKey(d.Status) ? d.Status : "NOT_STARTED";
         var members = d.MemberIds.Where(x => x > 0 && x != d.AssigneeId).Distinct().ToList();
         TaskItem t;
@@ -49,22 +51,27 @@ public static class TaskService
 
     /// <summary>
     /// Central status transition with workflow side effects. Employees cannot set DONE/CLOSED; REVIEW = submit for review;
-    /// leaving DONE requires a reason (reopen).
+    /// leaving DONE requires a reason (reopen). TESTING needs a tester (Forward to testing); testResult returns it to review.
     /// </summary>
-    public static async Task<TaskItem> ChangeStatus(AppDb db, HttpContext ctx, TaskItem task, string newStatus, string? reason = null, string? comment = null, int? progress = null)
+    public static async Task<TaskItem> ChangeStatus(AppDb db, HttpContext ctx, TaskItem task, string newStatus, string? reason = null, string? comment = null, int? progress = null,
+        int? testerId = null, string? testResult = null)
     {
         var me = ctx.U();
         var st = await Statuses.Get(db);
         if (!st.Map.TryGetValue(newStatus, out var to) || !to.Active) throw ApiException.Bad("Unknown status");
         var fromCat = st.Cat(task.Status); var toCat = to.Category;
         var mgr = Perms.IsManager(me);
-        if (task.Status == newStatus) return task;
+        var oldTester = task.TesterId;
+        var retarget = toCat == "TESTING" && fromCat == "TESTING" && testerId != null && testerId != oldTester;   // another tester
+        if (task.Status == newStatus && !retarget) return task;
+        if (toCat == "TESTING" && testerId == null) throw ApiException.Bad(NeedsTester);
         if (!mgr)
         {
             if (toCat == "DONE") throw ApiException.Forbidden("Submit the task for review; a manager will mark it completed.");
             if (toCat == "CLOSED") throw ApiException.Forbidden("Only a manager can cancel or close a task.");
             if (fromCat is "DONE" or "CLOSED") throw ApiException.Forbidden("This task is closed. Ask a manager to reopen it.");
             if (fromCat == "REVIEW" && toCat != "REVIEW") throw ApiException.Forbidden("This task is under review. Wait for the manager's decision.");
+            if (fromCat == "TESTING" && testResult == null) throw ApiException.Forbidden("This task is in testing. Wait for the test result.");
         }
         if (fromCat == "DONE" && toCat != "DONE" && string.IsNullOrEmpty(reason)) throw ApiException.Bad("A reason is required to reopen a completed task");
 
@@ -72,17 +79,24 @@ public static class TaskService
         var oldStatus = t.Status;
         string? action = null;
         t.Status = newStatus; t.LastActivityAt = DateTime.UtcNow;
-        if (toCat == "DONE") { t.ActualCompletionDate ??= D.Today(); t.Progress = 100; action = "APPROVED"; }
+        if (toCat == "DONE") { t.ActualCompletionDate ??= D.Today(); t.Progress = 100; action = fromCat == "REVIEW" && t.TestResult == null ? "APPROVED_DIRECT" : "APPROVED"; }
         if (fromCat == "DONE" && toCat != "DONE") { t.ActualCompletionDate = null; action = "REOPENED"; }
-        if (toCat == "REVIEW") { t.SubmittedAt = DateTime.UtcNow; action = "SUBMITTED"; if (progress.HasValue) t.Progress = progress.Value; }
+        if (toCat == "REVIEW" && fromCat == "TESTING") { t.TestResult = testResult; action = testResult switch { "PASSED" => "TEST_PASSED", "FAILED" => "TEST_FAILED", _ => "TESTING_RECALLED" }; }
+        else if (toCat == "REVIEW") { t.SubmittedAt = DateTime.UtcNow; t.TestResult = null; action = "SUBMITTED"; if (progress.HasValue) t.Progress = progress.Value; }
+        if (toCat == "TESTING") { t.TesterId = testerId; t.SentToTestingAt = DateTime.UtcNow; t.TestResult = null; action = "FORWARDED_TESTING"; }
+        if (toCat is "OPEN" or "ACTIVE" or "WAITING") t.TestResult = null;
         if (toCat == "ACTIVE" && fromCat == "OPEN") { action = "STARTED"; t.AcceptedAt ??= DateTime.UtcNow; }
-        if (fromCat == "REVIEW" && toCat is "ACTIVE" or "WAITING" or "OPEN" && mgr) action = "CHANGES_REQUESTED";
+        if (fromCat is "REVIEW" or "TESTING" && toCat is "ACTIVE" or "WAITING" or "OPEN" && mgr) action = "CHANGES_REQUESTED";
 
+        var testerName = toCat == "TESTING" ? await db.Users.Where(u => u.Id == testerId).Select(u => u.Name).FirstAsync() : null;
+        var note = reason ?? comment;
+        if (testerName != null) note = $"To {testerName}{(string.IsNullOrEmpty(note) ? "" : $": {note}")}";
         await using (var tx = await db.Database.BeginTransactionAsync())
         {
             await db.SaveChangesAsync();
-            await Audit.Write(db, ctx, "TASK", t.Id, t.Code, action == "REOPENED" ? "REOPEN" : "STATUS_CHANGE", "status", oldStatus, newStatus, reason ?? comment);
-            if (action != null) { db.TaskApprovals.Add(new TaskApproval { TaskId = t.Id, UserId = me.Id, Action = action, Comment = reason ?? comment }); await db.SaveChangesAsync(); }
+            if (toCat == "TESTING") await Audit.Write(db, ctx, "TASK", t.Id, t.Code, "FORWARD_TESTING", "testerId", oldTester, testerId, note);
+            if (oldStatus != newStatus) await Audit.Write(db, ctx, "TASK", t.Id, t.Code, action == "REOPENED" ? "REOPEN" : "STATUS_CHANGE", "status", oldStatus, newStatus, note);
+            if (action != null) { db.TaskApprovals.Add(new TaskApproval { TaskId = t.Id, UserId = me.Id, Action = action, Comment = note }); await db.SaveChangesAsync(); }
             await tx.CommitAsync();
         }
 
@@ -91,8 +105,19 @@ public static class TaskService
         switch (action)
         {
             case "SUBMITTED": await Notify.Send(db, await Notify.ManagersFor(db, t), "TASK_SUBMITTED", $"{t.Code} submitted for review", $"{me.Name}: {t.Title}", link, t.Id, me.Id); break;
-            case "APPROVED": await Notify.Send(db, team, "TASK_APPROVED", $"{t.Code} approved & completed", comment ?? t.Title, link, t.Id, me.Id); break;
+            case "APPROVED": case "APPROVED_DIRECT": await Notify.Send(db, team, "TASK_APPROVED", $"{t.Code} approved & completed", comment ?? t.Title, link, t.Id, me.Id); break;
             case "CHANGES_REQUESTED": await Notify.Send(db, team, "TASK_REJECTED", $"Changes requested on {t.Code}", comment ?? reason ?? t.Title, link, t.Id, me.Id); break;
+            case "FORWARDED_TESTING":
+                await Notify.Send(db, testerId, "TESTING_ASSIGNED", $"{t.Code} is waiting for your testing", $"{me.Name}: {(string.IsNullOrEmpty(comment) ? t.Title : comment)}", link, t.Id, me.Id);
+                await Notify.Send(db, team.Where(x => x != testerId), "STATUS_CHANGED", $"{t.Code} sent for testing", $"{testerName} will test it", link, t.Id, me.Id);
+                if (retarget) await Notify.Send(db, oldTester, "STATUS_CHANGED", $"{t.Code} no longer needs your testing", $"{testerName} will test it", link, t.Id, me.Id);
+                break;
+            case "TEST_PASSED": case "TEST_FAILED":
+                // the reviewer who forwarded it decides next; the team is told the result
+                var by = await db.TaskApprovals.Where(a => a.TaskId == t.Id && a.Action == "FORWARDED_TESTING").OrderByDescending(a => a.Id).Select(a => (int?)a.UserId).FirstOrDefaultAsync();
+                await Notify.Send(db, (await Notify.ManagersFor(db, t)).Append(by).Concat(team), "TEST_RESULT", $"Testing {(action == "TEST_PASSED" ? "passed" : "failed")}: {t.Code}", $"{me.Name}: {(string.IsNullOrEmpty(comment) ? t.Title : comment)}", link, t.Id, me.Id);
+                break;
+            case "TESTING_RECALLED": await Notify.Send(db, t.TesterId, "STATUS_CHANGED", $"{t.Code} no longer needs your testing", $"{me.Name} moved it back to review", link, t.Id, me.Id); break;
             case "REOPENED": await Notify.Send(db, team, "TASK_REOPENED", $"{t.Code} reopened", reason, link, t.Id, me.Id); break;
             default:
                 if (!mgr) await Notify.Send(db, await Notify.ManagersFor(db, t), "STATUS_CHANGED", $"{t.Code} → {to.Label}", $"{me.Name} changed the status", link, t.Id, me.Id);

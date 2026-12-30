@@ -139,6 +139,7 @@ public record StatusSet(List<StatusDef> List, Dictionary<string, StatusDef> Map)
 
 public static class Statuses
 {
+    public const string TestingKey = "TESTING_PENDING";
     public static readonly (string Key, string Label, string Category, string Color)[] Defaults =
     {
         ("NOT_STARTED", "Not Started", "OPEN", "#94a3b8"), ("IN_PROGRESS", "In Progress", "ACTIVE", "#3b82f6"),
@@ -147,6 +148,7 @@ public static class Statuses
         ("UNDER_REVIEW", "Under Review", "REVIEW", "#06b6d4"), ("COMPLETED", "Completed", "DONE", "#10b981"),
         ("CANCELLED", "Cancelled", "CLOSED", "#ef4444"), ("NOT_REQUIRED", "Not Required", "CLOSED", "#78716c"),
         ("NOT_IN_SCOPE", "Not in Scope", "CLOSED", "#a8a29e"), ("TBD", "TBD", "OPEN", "#cbd5e1"),
+        (TestingKey, "Testing Pending", "TESTING", "#8b5cf6"),   // sort order comes from the migration that adds it
     };
     static StatusSet? cache; static DateTime at;
     public static async Task<StatusSet> Get(AppDb db)

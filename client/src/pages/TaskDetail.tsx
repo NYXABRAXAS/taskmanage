@@ -4,12 +4,12 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import toast from 'react-hot-toast';
 import {
   Pencil, NotebookPen, Timer, Send, CheckCircle2, RotateCcw, Undo2, Copy, Archive, Trash2, MoreHorizontal, Paperclip, Download, Link2, AlertTriangle,
-  MessageSquare, History, Clock, ShieldCheck, Lock, Hand, Play, ArchiveRestore, X,
+  MessageSquare, History, Clock, ShieldCheck, FlaskConical, XCircle, Lock, Hand, Play, ArchiveRestore, X,
 } from 'lucide-react';
 import { api } from '../lib/api';
 import { useAuth } from '../context/AuthContext';
 import { Card, Loading, StatusBadge, PriorityBadge, Progress, Tabs, Avatar, Empty, Badge, Dropdown, MenuItem, confirmDialog, cx, useLookups, Field } from '../components/ui';
-import { UpdateProgressModal, ManualTimeModal } from '../components/TaskActions';
+import { UpdateProgressModal, ManualTimeModal, ForwardTestingModal } from '../components/TaskActions';
 import { fmtDate, fmtDateTime, fmtHours, timeAgo } from '../lib/format';
 
 export default function TaskDetail() {
@@ -21,6 +21,7 @@ export default function TaskDetail() {
   const [tab, setTab] = useState<'updates' | 'comments' | 'time' | 'files' | 'deps' | 'approvals' | 'history'>('updates');
   const [upd, setUpd] = useState(false);
   const [manual, setManual] = useState(false);
+  const [forward, setForward] = useState(false);
   const { data: t, isLoading, error } = useQuery<any>({ queryKey: ['task', id], queryFn: () => api.get(`/tasks/${id}`) });
   const inv = () => ['task', 'tasks', 'task-updates', 'comments', 'time', 'history', 'timer', 'dashboard'].forEach((k) => qc.invalidateQueries({ queryKey: [k] }));
   const run = useMutation({
@@ -34,6 +35,7 @@ export default function TaskDetail() {
   if (error || !t) return <div className="card p-10 text-center text-sm text-slate-500">{(error as any)?.message || 'Task not found'}</div>;
 
   const P = t.permissions;
+  const inTesting = t.statusCategory === 'TESTING';
   const closed = ['DONE', 'CLOSED'].includes(t.statusCategory);
   const wf = async (path: string, title: string, opts: { reason?: boolean | 'required'; label?: string; msg: string; danger?: boolean; body?: any }) => {
     const r = await confirmDialog({ title, reason: opts.reason, reasonLabel: opts.label, danger: opts.danger, confirmText: 'Confirm' });
@@ -63,6 +65,8 @@ export default function TaskDetail() {
               {t.legacyTaskId && <Badge>Excel {t.sourceSheet} · {t.legacyTaskId}</Badge>}
               <StatusBadge label={t.statusLabel} color={t.statusColor} />
               <PriorityBadge p={t.priority} />
+              {inTesting && t.tester && <Badge tone="violet"><FlaskConical className="h-3 w-3" />With {t.tester.name}</Badge>}
+              {t.testResult && t.statusCategory === 'REVIEW' && <Badge tone={t.testResult === 'PASSED' ? 'green' : 'red'}>Testing {t.testResult.toLowerCase()}{t.tester ? ` · ${t.tester.name}` : ''}</Badge>}
               {t.isOverdue && <Badge tone="red"><AlertTriangle className="h-3 w-3" />Overdue {t.delayDays}d</Badge>}
               {t.recurringTask && <Badge tone="violet">Recurring · {t.recurringTask.frequency.toLowerCase()}</Badge>}
             </div>
@@ -72,21 +76,31 @@ export default function TaskDetail() {
           <div className="flex flex-wrap items-center gap-2">
             {P.isMember && !closed && !t.acceptedAt && <button className="btn-secondary" onClick={() => run.mutate({ path: '/accept', msg: 'Task accepted' } as any)}><Hand className="h-4 w-4" />Accept</button>}
             {P.isMember && t.statusCategory === 'OPEN' && <button className="btn-secondary" onClick={() => run.mutate({ path: '/start', msg: 'Work started' } as any)}><Play className="h-4 w-4" />Start work</button>}
-            {P.update && !closed && t.statusCategory !== 'REVIEW' && <>
+            {P.test && <>
+              <button className="btn-secondary" onClick={() => timer.mutate()}><Timer className="h-4 w-4" />Start timer</button>
+              <button className="btn-success" onClick={() => wf('/test-result', 'Testing passed?', { reason: true, label: 'Test notes (optional)', msg: 'Result saved – sent back to the reviewer', body: { result: 'PASSED' } })}><CheckCircle2 className="h-4 w-4" />Testing passed</button>
+              <button className="btn-secondary text-rose-700" onClick={() => wf('/test-result', 'Testing failed', { reason: 'required', label: 'What failed? (mandatory)', msg: 'Result saved – sent back to the reviewer', body: { result: 'FAILED' } })}><XCircle className="h-4 w-4" />Testing failed</button>
+            </>}
+            {P.update && !closed && t.statusCategory !== 'REVIEW' && !inTesting && <>
               <button className="btn-secondary" onClick={() => timer.mutate()}><Timer className="h-4 w-4" />Start timer</button>
               <button className="btn-primary" onClick={() => setUpd(true)}><NotebookPen className="h-4 w-4" />Update progress</button>
             </>}
             {P.isMember && ['ACTIVE', 'WAITING'].includes(t.statusCategory) && <button className="btn-success" onClick={() => wf('/submit', 'Submit for review?', { reason: true, label: 'Note for reviewer (optional)', msg: 'Submitted for review' })}><Send className="h-4 w-4" />Submit for review</button>}
             {P.review && t.statusCategory === 'REVIEW' && <>
-              <button className="btn-success" onClick={() => wf('/approve', 'Approve and mark as completed?', { reason: true, label: 'Comment (optional)', msg: 'Task approved & completed' })}><CheckCircle2 className="h-4 w-4" />Approve</button>
+              <button className="btn-success" onClick={() => wf('/approve', t.testResult ? 'Approve and mark as completed?' : 'Approve directly, without testing?', { reason: true, label: 'Comment (optional)', msg: 'Task approved & completed' })}><CheckCircle2 className="h-4 w-4" />{t.testResult ? 'Approve' : 'Approve directly'}</button>
+              <button className="btn-primary" onClick={() => setForward(true)}><FlaskConical className="h-4 w-4" />{t.testResult ? 'Test again' : 'Forward to testing'}</button>
               <button className="btn-secondary text-amber-700" onClick={() => wf('/request-changes', 'Request changes', { reason: 'required', label: 'What needs to change? (mandatory)', msg: 'Sent back for rework' })}><Undo2 className="h-4 w-4" />Request changes</button>
+            </>}
+            {P.review && inTesting && <>
+              <button className="btn-secondary" onClick={() => setForward(true)}><FlaskConical className="h-4 w-4" />Change tester</button>
+              <button className="btn-secondary" onClick={() => changeStatus('UNDER_REVIEW')}><Undo2 className="h-4 w-4" />Take back to review</button>
             </>}
             {P.review && closed && <button className="btn-secondary" onClick={() => wf('/reopen', 'Reopen this task', { reason: 'required', label: 'Reason for reopening (mandatory)', msg: 'Task reopened' })}><RotateCcw className="h-4 w-4" />Reopen</button>}
             {P.edit && <button className="btn-secondary" onClick={() => nav(`/tasks/${t.id}/edit`)}><Pencil className="h-4 w-4" />Edit</button>}
             {(P.edit || P.archive || P.delete || manualAllowed) && (
               <Dropdown label={<button className="btn-secondary px-2"><MoreHorizontal className="h-4 w-4" /></button>}>
                 {P.edit && <div className="px-3 py-1.5 text-[10px] font-semibold uppercase text-slate-400">Change status</div>}
-                {P.edit && lk?.statuses.filter((s) => s.active && s.key !== t.status).map((s) => <MenuItem key={s.key} onClick={() => changeStatus(s.key)}><span className="h-2 w-2 rounded-full" style={{ background: s.color }} />{s.label}</MenuItem>)}
+                {P.edit && lk?.statuses.filter((s) => s.active && s.key !== t.status && s.category !== 'TESTING').map((s) => <MenuItem key={s.key} onClick={() => changeStatus(s.key)}><span className="h-2 w-2 rounded-full" style={{ background: s.color }} />{s.label}</MenuItem>)}
                 <div className="my-1 border-t border-slate-100" />
                 {manualAllowed && P.update && !closed && <MenuItem icon={<Clock className="h-4 w-4" />} onClick={() => setManual(true)}>Manual time entry</MenuItem>}
                 {can('TASK_CREATE') && <MenuItem icon={<Copy className="h-4 w-4" />} onClick={() => run.mutate({ path: '/duplicate', msg: 'Task duplicated', after: (r: any) => nav(`/tasks/${r.id}`) } as any)}>Duplicate</MenuItem>}
@@ -116,7 +130,7 @@ export default function TaskDetail() {
               {tab === 'updates' && <UpdatesTab id={t.id} />}
               {tab === 'comments' && <CommentsTab id={t.id} isManager={isManager} />}
               {tab === 'time' && <TimeTab id={t.id} canApprove={can('TIME_APPROVE')} />}
-              {tab === 'files' && <FilesTab t={t} canUpload={P.update} onChange={inv} userId={user!.id} isManager={isManager} />}
+              {tab === 'files' && <FilesTab t={t} canUpload={P.update || P.test} onChange={inv} userId={user!.id} isManager={isManager} />}
               {tab === 'deps' && <DepsTab t={t} canEdit={P.edit} onChange={inv} />}
               {tab === 'approvals' && <ApprovalsTab items={t.approvals} />}
               {tab === 'history' && <HistoryTab id={t.id} />}
@@ -144,6 +158,8 @@ export default function TaskDetail() {
               <Row k="Actual completion" v={fmtDate(t.actualCompletionDate)} />
               <Row k="Accepted" v={t.acceptedAt ? fmtDateTime(t.acceptedAt) : '—'} />
               <Row k="Submitted for review" v={t.submittedAt ? fmtDateTime(t.submittedAt) : '—'} />
+              {t.tester && <Row k="Tester" v={<>{t.tester.name}{t.testResult && ` – ${t.testResult.toLowerCase()}`}</>} />}
+              {t.sentToTestingAt && <Row k="Sent to testing" v={fmtDateTime(t.sentToTestingAt)} />}
               <Row k="Last activity" v={timeAgo(t.lastActivityAt)} />
               {t.remarks && <Row k="Remarks" v={<span className="whitespace-pre-wrap">{t.remarks}</span>} />}
               {t.tags.length > 0 && <Row k="Tags" v={<div className="flex flex-wrap gap-1">{t.tags.map((x: string) => <Link key={x} to={`/tasks?tag=${encodeURIComponent(x)}`} className="chip bg-brand-50 text-brand-700">#{x}</Link>)}</div>} />}
@@ -160,6 +176,7 @@ export default function TaskDetail() {
           )}
         </div>
       </div>
+      <ForwardTestingModal task={forward ? t : null} onClose={() => setForward(false)} />
       <UpdateProgressModal task={t} open={upd} onClose={() => setUpd(false)} />
       <ManualTimeModal task={t} open={manual} onClose={() => setManual(false)} />
     </div>
@@ -324,6 +341,8 @@ function DepsTab({ t, canEdit, onChange }: { t: any; canEdit: boolean; onChange:
 
 const ACTION_META: Record<string, { label: string; tone: any }> = {
   ACCEPTED: { label: 'Accepted', tone: 'blue' }, STARTED: { label: 'Started work', tone: 'blue' }, SUBMITTED: { label: 'Submitted for review', tone: 'violet' },
+  FORWARDED_TESTING: { label: 'Forwarded to testing', tone: 'violet' }, TEST_PASSED: { label: 'Testing passed', tone: 'green' }, TEST_FAILED: { label: 'Testing failed', tone: 'red' },
+  TESTING_RECALLED: { label: 'Taken back from testing', tone: 'amber' }, APPROVED_DIRECT: { label: 'Approved directly (no testing)', tone: 'green' },
   APPROVED: { label: 'Approved / completed', tone: 'green' }, CHANGES_REQUESTED: { label: 'Changes requested', tone: 'amber' }, REOPENED: { label: 'Reopened', tone: 'red' },
 };
 function ApprovalsTab({ items }: { items: any[] }) {

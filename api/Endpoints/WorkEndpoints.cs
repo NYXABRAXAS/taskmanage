@@ -57,12 +57,14 @@ public static class WorkEndpoints
             if (string.CompareOrdinal(updateDate, today) > 0) throw ApiException.Bad("Update date cannot be in the future");
             if (!Perms.IsManager(me) && string.CompareOrdinal(updateDate, D.AddDays(today, -s.MaxUpdateBackdateDays)) < 0) throw ApiException.Bad($"Updates can be back-dated by at most {s.MaxUpdateBackdateDays} day(s)");
             if (!st.Map.ContainsKey(status)) throw ApiException.Bad("Unknown status");
+            if (status != task.Status && st.Cat(status) == "TESTING") throw ApiException.Bad(TaskService.NeedsTester);
             // employees cannot complete or close a task themselves: "Completed" submits it to the manager for approval (Under Review, 100%).
             // Checked before anything is saved, so a refused status never leaves a half-saved update behind.
             var submittedForReview = false;
             if (!Perms.IsManager(me))
             {
                 var toCat = st.Cat(status); var fromCat = st.Cat(task.Status);
+                if (fromCat == "TESTING" && status != task.Status) throw ApiException.Forbidden("This task is in testing. Wait for the test result.");
                 if (toCat == "DONE")
                 {
                     if (fromCat != "REVIEW") submittedForReview = true;
@@ -153,7 +155,7 @@ public static class WorkEndpoints
         {
             var me = ctx.U(); var tid = HttpExt.IntId(id);
             var task = await db.Tasks.FirstOrDefaultAsync(x => x.Id == tid);
-            var ok = task != null && task.DeletedAt == null && (Perms.IsManager(me) || await TaskLogic.IsMember(db, me.Id, tid));
+            var ok = task != null && task.DeletedAt == null && (Perms.IsManager(me) || await TaskLogic.IsMember(db, me.Id, tid) || TaskLogic.IsTester(task, me.Id, await Statuses.Get(db)));
             if (!ok) throw ApiException.Forbidden("You cannot add files to this task");
             if (!ctx.Request.HasFormContentType) throw ApiException.Bad("No files uploaded");
             var files = (await ctx.Request.ReadFormAsync()).Files;
@@ -340,7 +342,7 @@ public static class WorkEndpoints
     {
         var task = await db.Tasks.AsNoTracking().FirstOrDefaultAsync(x => x.Id == taskId);
         if (task == null || task.DeletedAt != null) throw ApiException.NotFound("Task not found");
-        if (!await TaskLogic.IsMember(db, me.Id, taskId) && !Perms.IsManager(me)) throw ApiException.Forbidden("You can only track time on tasks assigned to you");
+        if (!await TaskLogic.IsMember(db, me.Id, taskId) && !Perms.IsManager(me) && !TaskLogic.IsTester(task, me.Id, await Statuses.Get(db))) throw ApiException.Forbidden("You can only track time on tasks assigned to you");
         if ((await Statuses.Get(db)).CatOrNull(task.Status) is "DONE" or "CLOSED") throw ApiException.Bad("Cannot track time on a closed task");
         return task;
     }

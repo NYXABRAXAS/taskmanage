@@ -38,11 +38,13 @@ export default function DailyReports() {
       {isLoading || !s ? <Loading /> : (
         <>
           <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-slate-500">Management summary</h3>
-          <div className="grid grid-cols-2 gap-3 md:grid-cols-4 xl:grid-cols-8">
+          <div className="grid grid-cols-2 gap-3 md:grid-cols-4 xl:grid-cols-5">
             <Kpi label="Active employees" value={s.totalActiveEmployees} hint={`${s.employeesReported} reported`} tone="slate" />
             <Kpi label="Tasks assigned" value={s.totalTasksAssigned} tone="violet" />
             <Kpi label="Completed today" value={s.completedToday} tone="green" />
-            <Kpi label="In progress" value={s.inProgress} tone="blue" hint={s.underReview ? `+${s.underReview} under review` : undefined} />
+            <Kpi label="In progress" value={s.inProgress} tone="blue" />
+            <Kpi label="Under review" value={s.underReview} tone="cyan" />
+            <Kpi label="Testing pending" value={s.testingPending} tone="violet" />
             <Kpi label="Pending" value={s.pending} tone="amber" hint={s.onHold ? `+${s.onHold} on hold` : undefined} />
             <Kpi label="Overdue" value={s.overdue} tone="red" />
             <Kpi label="Working hours" value={fmtHours(s.totalHours)} tone="cyan" />
@@ -57,8 +59,8 @@ export default function DailyReports() {
                     <Avatar name={e.name} />
                     <div className="min-w-0 flex-1">
                       <div className="flex flex-wrap items-center gap-2"><Link to={`/users/${e.userId}`} className="font-semibold text-slate-800 hover:text-brand-700">{e.name}</Link><span className="text-xs text-slate-400">{e.designation}</span>{e.noUpdate && <Badge tone="amber">No update submitted</Badge>}</div>
-                      <div className="mt-2 grid grid-cols-4 gap-1.5 text-center sm:grid-cols-7">
-                        {[['Assigned', e.totalAssigned, ''], ['Done', e.completedToday, 'text-emerald-600'], ['In prog.', e.inProgress + e.underReview, 'text-sky-600'], ['Pending', e.pending, 'text-amber-600'], ['On hold', e.onHold, 'text-violet-600'], ['Overdue', e.overdue, 'text-rose-600'], ['Hours', fmtHours(e.hours), 'text-slate-800']].map(([l, v, c]) => (
+                      <div className="mt-2 grid grid-cols-4 gap-1.5 text-center sm:grid-cols-9">
+                        {[['Assigned', e.totalAssigned, ''], ['Done', e.completedToday, 'text-emerald-600'], ['In prog.', e.inProgress, 'text-sky-600'], ['Review', e.underReview, 'text-cyan-600'], ['Testing', e.testingPending, 'text-violet-600'], ['Pending', e.pending, 'text-amber-600'], ['On hold', e.onHold, 'text-violet-600'], ['Overdue', e.overdue, 'text-rose-600'], ['Hours', fmtHours(e.hours), 'text-slate-800']].map(([l, v, c]) => (
                           <div key={l as string} className="rounded-lg bg-slate-50 py-1.5"><p className={cx('text-base font-semibold tabular-nums', c as string)}>{v as any}</p><p className="text-[10px] text-slate-500">{l}</p></div>
                         ))}
                       </div>
@@ -107,6 +109,8 @@ export default function DailyReports() {
               <ListCard title="What was assigned today" items={r.assignedToday} empty="Nothing new assigned" />
               <ListCard title="What was completed today" items={r.completedToday} tone="green" empty="No completions recorded on this date" />
               <ListCard title="Work currently in progress" items={r.inProgress} empty="—" />
+              <ListCard title="Under review" items={r.underReview} empty="Nothing waiting for review" />
+              <ListCard title="Testing pending" items={r.testingPending} empty="Nothing waiting for testing" showTester />
               <ListCard title="Which tasks are delayed" items={r.delayed} tone="red" empty="No delayed tasks 🎉" showDelay />
               <Card title="What is pending & why" bodyClass="p-0" className="lg:col-span-2">
                 {!r.pending.length ? <Empty title="Nothing pending" /> : <ul className="divide-y divide-slate-100">{r.pending.map((p: any) => (
@@ -125,12 +129,12 @@ export default function DailyReports() {
   );
 }
 
-function ListCard({ title, items, tone, empty, showDelay }: { title: string; items: any[]; tone?: any; empty: string; showDelay?: boolean }) {
+function ListCard({ title, items, tone, empty, showDelay, showTester }: { title: string; items: any[]; tone?: any; empty: string; showDelay?: boolean; showTester?: boolean }) {
   return (
     <Card title={title} actions={<Badge tone={tone}>{items.length}</Badge>} bodyClass="p-0">
       {!items.length ? <p className="px-4 py-6 text-center text-sm text-slate-400">{empty}</p> : (
         <ul className="max-h-80 divide-y divide-slate-100 overflow-y-auto">{items.map((t) => (
-          <li key={t.taskId} className="flex items-center gap-2 px-4 py-2 text-sm"><Link to={`/tasks/${t.taskId}`} className="font-mono text-xs text-brand-600">{t.code}</Link><span className="flex-1 truncate">{t.title}</span><span className="text-xs text-slate-400">{t.employees}</span>{showDelay && <Badge tone="red"><AlertTriangle className="h-3 w-3" />{t.delayDays}d</Badge>}</li>
+          <li key={t.taskId} className="flex items-center gap-2 px-4 py-2 text-sm"><Link to={`/tasks/${t.taskId}`} className="font-mono text-xs text-brand-600">{t.code}</Link><span className="flex-1 truncate">{t.title}</span><span className="text-xs text-slate-400">{t.employees}</span>{showTester && <Badge tone="violet">Tester: {t.tester || '—'}</Badge>}{showDelay && <Badge tone="red"><AlertTriangle className="h-3 w-3" />{t.delayDays}d</Badge>}</li>
         ))}</ul>
       )}
     </Card>

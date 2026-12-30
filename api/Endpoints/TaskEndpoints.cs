@@ -88,7 +88,7 @@ public static class TaskEndpoints
             var tid = HttpExt.IntId(id); var me = ctx.U();
             await Load(db, tid, me);
             var t = await db.Tasks.AsNoTracking().AsSplitQuery()
-                .Include(x => x.Assignee).Include(x => x.Project).Include(x => x.Department).Include(x => x.Category).Include(x => x.CreatedBy).Include(x => x.RecurringTask)
+                .Include(x => x.Assignee).Include(x => x.Tester).Include(x => x.Project).Include(x => x.Department).Include(x => x.Category).Include(x => x.CreatedBy).Include(x => x.RecurringTask)
                 .Include(x => x.Assignments.OrderBy(a => a.AssignedAt)).ThenInclude(a => a.User)
                 .Include(x => x.Assignments).ThenInclude(a => a.AssignedBy)
                 .Include(x => x.Dependencies).ThenInclude(d => d.DependsOn)
@@ -124,7 +124,7 @@ public static class TaskEndpoints
             s["permissions"] = new
             {
                 edit = Perms.Can(me, "TASK_EDIT_ANY"), delete = Perms.Can(me, "TASK_DELETE"), archive = Perms.Can(me, "TASK_ARCHIVE"),
-                review = Perms.Can(me, "TASK_REVIEW"), update = isMember || Perms.IsManager(me), isMember,
+                review = Perms.Can(me, "TASK_REVIEW"), update = isMember || Perms.IsManager(me), isMember, test = TaskLogic.IsTester(t, me.Id, st),
             };
             return HttpExt.Ok(s);
         });
@@ -166,6 +166,7 @@ public static class TaskEndpoints
             var pe = f.Sent.Contains("plannedEndDate") ? f.PlannedEndDate : D.Ymd(t.PlannedEndDate);
             if (sd != null && pe != null && string.CompareOrdinal(pe, sd) < 0) throw ApiException.Bad("Planned end date cannot be before start date");
             await CheckRefs(db, f);
+            if (!string.IsNullOrEmpty(f.Status) && f.Status != t.Status && (await Statuses.Get(db)).CatOrNull(f.Status) == "TESTING") throw ApiException.Bad(TaskService.NeedsTester);
             var before = Snap.Of(t, EditFields);
             var oldAssignee = t.AssigneeId; var oldStatus = t.Status;
             bool S(string k) => f.Sent.Contains(k);
@@ -245,6 +246,31 @@ public static class TaskEndpoints
         {
             if (!Perms.Can(me, "TASK_REVIEW")) throw ApiException.Forbidden();
             return await TaskService.ChangeStatus(db, ctx, t, "COMPLETED", comment: a.Comment);
+        });
+        // reviewer → tester (also used to pick another tester while testing is pending)
+        r.MapPost("/{id}/forward-testing", async (string id, HttpContext ctx, AppDb db) =>
+        {
+            var me = ctx.U(); Perms.Require(me, "TASK_REVIEW");
+            var tid = HttpExt.IntId(id);
+            var b = await Body.Read(ctx.Request);
+            var testerId = b.Int("testerId", true, positive: true)!.Value; var comment = b.Str("comment");
+            var t = await Load(db, tid, me);
+            if ((await Statuses.Get(db)).CatOrNull(t.Status) is not ("REVIEW" or "TESTING")) throw ApiException.Bad("Only tasks under review can be forwarded to testing");
+            if (!await db.Users.AnyAsync(u => u.Id == testerId && u.Status == "ACTIVE")) throw ApiException.Bad("The selected tester is not an active user");
+            return HttpExt.Ok(TaskService.Row(await TaskService.ChangeStatus(db, ctx, t, Statuses.TestingKey, comment: comment, testerId: testerId)));
+        });
+        // tester → back to the reviewer with the result
+        r.MapPost("/{id}/test-result", async (string id, HttpContext ctx, AppDb db) =>
+        {
+            var me = ctx.U(); var tid = HttpExt.IntId(id);
+            var b = await Body.Read(ctx.Request);
+            var result = b.Enum("result", new[] { "PASSED", "FAILED" }, true)!; var comment = b.Str("comment");
+            var t = await Load(db, tid, me);
+            var st = await Statuses.Get(db);
+            if (st.CatOrNull(t.Status) != "TESTING") throw ApiException.Bad("This task is not waiting for testing");
+            if (!TaskLogic.IsTester(t, me.Id, st)) throw ApiException.Forbidden("Only the assigned tester can record the test result");
+            if (result == "FAILED" && string.IsNullOrEmpty(comment)) throw ApiException.Bad("Please describe what failed in testing");
+            return HttpExt.Ok(TaskService.Row(await TaskService.ChangeStatus(db, ctx, t, "UNDER_REVIEW", comment: comment, testResult: result)));
         });
         Wf("request-changes", async (ctx, db, t, me, a) =>
         {

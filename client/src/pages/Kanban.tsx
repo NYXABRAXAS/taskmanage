@@ -6,6 +6,7 @@ import { KanbanSquare, AlertTriangle, Calendar } from 'lucide-react';
 import { api } from '../lib/api';
 import { useAuth } from '../context/AuthContext';
 import { PageHeader, Loading, Avatar, PriorityBadge, useLookups, useDirectory, confirmDialog, cx } from '../components/ui';
+import { ForwardTestingModal } from '../components/TaskActions';
 import { fmtDate } from '../lib/format';
 import type { Paged, Task } from '../lib/types';
 
@@ -18,8 +19,9 @@ export default function Kanban() {
   const [project, setProject] = useState('');
   const [showClosed, setShowClosed] = useState(false);
   const [drag, setDrag] = useState<number | null>(null);
+  const [fwd, setFwd] = useState<Task | null>(null);
   const [over, setOver] = useState<string | null>(null);
-  const params: any = { pageSize: 500, projectId: project, view: showClosed ? undefined : 'active' };
+  const params: any = { pageSize: 500, projectId: project, statusCategory: showClosed ? undefined : 'OPEN,ACTIVE,WAITING,REVIEW,TESTING' };
   if (who === 'me') params.mine = 1; else if (who) params.assigneeId = who;
   const { data, isLoading } = useQuery<Paged<Task>>({ queryKey: ['tasks', 'kanban', params], queryFn: () => api.get('/tasks', params) });
   const cols = useMemo(() => (lk?.statuses || []).filter((s) => s.active && (showClosed || !['DONE', 'CLOSED'].includes(s.category))), [lk, showClosed]);
@@ -34,6 +36,11 @@ export default function Kanban() {
     setDrag(null);
     if (!t || t.status === status) return;
     const target = lk!.statuses.find((s) => s.key === status)!;
+    if (target.category === 'TESTING') {
+      if (!can('TASK_REVIEW')) return void toast.error('Only a reviewer can forward a task to testing');
+      if (t.statusCategory !== 'REVIEW') return void toast.error('Only tasks under review can be forwarded to testing');
+      return setFwd(t);
+    }
     let reason: string | undefined;
     if (t.statusCategory === 'DONE' || target.category === 'DONE' || target.category === 'CLOSED') {
       const r = await confirmDialog({ title: `Move ${t.code} to “${target.label}”?`, reason: t.statusCategory === 'DONE' ? 'required' : true, reasonLabel: t.statusCategory === 'DONE' ? 'Reason for reopening (mandatory)' : 'Comment' });
@@ -52,6 +59,7 @@ export default function Kanban() {
           <select className="input w-auto" value={project} onChange={(e) => setProject(e.target.value)}><option value="">All projects</option>{lk?.projects.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</select>
           <label className="flex items-center gap-1.5 text-sm text-slate-600"><input type="checkbox" className="accent-brand-600" checked={showClosed} onChange={(e) => setShowClosed(e.target.checked)} />Show closed</label>
         </>} />
+      <ForwardTestingModal task={fwd} onClose={() => setFwd(null)} />
       {isLoading ? <Loading /> : (
         <div className="flex gap-3 overflow-x-auto pb-4">
           {cols.map((c) => {
@@ -77,6 +85,7 @@ export default function Kanban() {
                         <span className={cx('flex items-center gap-1', t.isOverdue && 'font-semibold text-rose-600')}>{t.isOverdue ? <AlertTriangle className="h-3 w-3" /> : <Calendar className="h-3 w-3" />}{fmtDate(t.deadline)}</span>
                         <span className="ml-auto">{t.progress}%</span>
                       </div>
+                      {t.statusCategory === 'TESTING' && t.tester && <p className="mt-1.5 text-[11px] font-medium text-violet-700">Tester: {t.tester.name}</p>}
                       <select className="mt-2 w-full rounded-md border border-slate-200 bg-slate-50 px-1.5 py-1 text-[11px] text-slate-600 lg:hidden" value={t.status} onChange={(e) => { setDrag(t.id); setTimeout(() => drop(e.target.value)); }}>
                         {cols.map((s) => <option key={s.key} value={s.key}>{s.label}</option>)}
                       </select>

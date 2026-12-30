@@ -60,6 +60,32 @@ public static class ReportService
             return t.Status;
         };
     }
+    /// <summary>Returns testerAt(task, day): who the task was with for testing at the end of that day.</summary>
+    static async Task<Func<TaskItem, DateOnly, int?>> TesterResolver(AppDb db)
+    {
+        var logs = (await db.AuditLogs.AsNoTracking().Where(l => l.EntityType == "TASK" && l.Field == "testerId")
+            .Select(l => new { l.EntityId, l.NewValue, l.CreatedAt, l.Id }).ToListAsync()).OrderBy(l => l.CreatedAt).ThenBy(l => l.Id).ToLookup(l => l.EntityId);
+        return (t, day) =>
+        {
+            var end = D.DayRange(day).End;
+            return int.TryParse(Str(logs[t.Id].LastOrDefault(l => l.CreatedAt < end)?.NewValue), out var id) ? id : t.TesterId;
+        };
+    }
+    /// <summary>Review/testing step as text for the reports, e.g. "Forwarded to testing – To Zia (by Ganesh)".</summary>
+    static string? Movement(string action, string by, string? comment)
+    {
+        var c = string.IsNullOrWhiteSpace(comment) ? "" : $" – {TrimDot(comment)}";
+        return action switch
+        {
+            "SUBMITTED" => $"Submitted for review by {by}",
+            "FORWARDED_TESTING" => $"Forwarded to testing{c} (by {by})",
+            "TEST_PASSED" => $"Testing passed{c} ({by})", "TEST_FAILED" => $"Testing failed{c} ({by})",
+            "TESTING_RECALLED" => $"Taken back from testing (by {by})",
+            "APPROVED_DIRECT" => $"Approved directly, without testing (by {by})", "APPROVED" => $"Approved (by {by})",
+            "CHANGES_REQUESTED" => $"Changes requested{c} (by {by})", "REOPENED" => $"Reopened{c} (by {by})",
+            _ => null,
+        };
+    }
     static string? Str(string? json) { var n = Json.Node(json); return n is JsonValue v && v.TryGetValue<string>(out var s) ? s : n?.ToJsonString(); }
 
     /// <summary>Team member ids as of the end of `day`.</summary>
@@ -76,7 +102,7 @@ public static class ReportService
     sealed class DayRow
     {
         public TaskItem T = null!; public string Status = ""; public string? Cat; public bool CompletedToday, Overdue, AssignedToday, HasActivity;
-        public List<TaskUpdate> Updates = new(); public int Minutes; public List<int> Members = new(); public int DelayDays; public int Progress;
+        public List<TaskUpdate> Updates = new(); public int Minutes; public List<int> Members = new(); public int DelayDays; public int Progress; public int? Tester; public List<string> Moves = new();
     }
 
     public static async Task<Obj> Daily(AppDb db, string? date, Filter? filter = null)
@@ -86,6 +112,11 @@ public static class ReportService
         var st = await Statuses.Get(db);
         var tasks = await Universe(db, filter);
         var statusAt = await StatusResolver(db, tasks, st);
+        var testerAt = await TesterResolver(db);
+        var (dayStart, dayEnd) = D.DayRange(day);
+        var moves = (await db.TaskApprovals.AsNoTracking().Where(a => a.CreatedAt >= dayStart && a.CreatedAt < dayEnd).OrderBy(a => a.CreatedAt).ThenBy(a => a.Id)
+                .Select(a => new { a.TaskId, a.Action, By = a.User!.Name, a.Comment }).ToListAsync())
+            .Select(a => (a.TaskId, Text: Movement(a.Action, a.By, a.Comment))).Where(a => a.Text != null).ToLookup(a => a.TaskId, a => a.Text!);
         var updates = await db.TaskUpdates.AsNoTracking().Include(u => u.User).Where(u => u.UpdateDate == day && u.Task!.DeletedAt == null).OrderBy(u => u.CreatedAt).ThenBy(u => u.Id).ToListAsync();
         var entries = await db.TimeEntries.AsNoTracking().Where(e => e.EntryDate == day && e.Approval == "APPROVED" && e.Task!.DeletedAt == null).ToListAsync();
         var users = await Users(db, true);
@@ -112,7 +143,7 @@ public static class ReportService
             rows.Add(new DayRow
             {
                 T = t, Status = s, Cat = c, CompletedToday = completedToday, Overdue = overdue, AssignedToday = assignedToday,
-                HasActivity = tUpd.Count > 0 || tMins > 0 || completedToday || assignedToday, Updates = tUpd, Minutes = tMins, Members = MembersAt(t, day),
+                HasActivity = tUpd.Count > 0 || tMins > 0 || completedToday || assignedToday || moves[t.Id].Any(), Moves = moves[t.Id].ToList(), Tester = c == "TESTING" ? testerAt(t, day) : null, Updates = tUpd, Minutes = tMins, Members = MembersAt(t, day),
                 DelayDays = overdue ? D.Diff(day, dl!.Value) : completedToday && t.PlannedEndDate != null ? Math.Max(0, D.Diff(day, t.PlannedEndDate.Value)) : 0,
                 Progress = c == "DONE" ? 100 : progAt.TryGetValue(t.Id, out var pa) ? pa.Progress : (t.SourceSheet != null ? t.Progress : 0),
             });
@@ -120,7 +151,7 @@ public static class ReportService
         var live = rows.Where(r => Statuses.IsOpen(r.Cat) || r.CompletedToday).ToList();
 
         var actorIds = updates.Select(u => u.UserId).Concat(entries.Select(e => e.UserId)).ToHashSet();
-        var employees = users.Where(u => u.Role != Roles.SuperAdmin || actorIds.Contains(u.Id) || live.Any(r => r.Members.Contains(u.Id))).ToList();
+        var employees = users.Where(u => u.Role != Roles.SuperAdmin || actorIds.Contains(u.Id) || live.Any(r => r.Members.Contains(u.Id) || r.Tester == u.Id)).ToList();
         var emp = employees.Select(u =>
         {
             var mine = live.Where(r => r.Members.Contains(u.Id)).ToList();
@@ -130,7 +161,7 @@ public static class ReportService
             {
                 ["userId"] = u.Id, ["name"] = u.Name, ["employeeId"] = u.EmployeeId, ["designation"] = u.Designation, ["department"] = u.Department,
                 ["totalAssigned"] = mine.Count, ["assignedToday"] = mine.Count(r => r.AssignedToday), ["completedToday"] = mine.Count(r => r.CompletedToday),
-                ["inProgress"] = mine.Count(r => r.Cat == "ACTIVE"), ["underReview"] = mine.Count(r => r.Cat == "REVIEW"),
+                ["inProgress"] = mine.Count(r => r.Cat == "ACTIVE"), ["underReview"] = mine.Count(r => r.Cat == "REVIEW"), ["testingPending"] = live.Count(r => r.Tester == u.Id),
                 ["pending"] = mine.Count(r => (r.Cat == "WAITING" && r.Status != "ON_HOLD") || r.Cat == "OPEN"), ["onHold"] = mine.Count(r => r.Status == "ON_HOLD"),
                 ["overdue"] = mine.Count(r => r.Overdue), ["hours"] = Num.R2(mins / 60.0), ["updatedTasks"] = myUpd.Select(x => x.TaskId).Distinct().Count(),
                 ["workSummary"] = myUpd.Select(x => new Obj { ["taskCode"] = taskById[x.TaskId].Code, ["taskTitle"] = taskById[x.TaskId].Title, ["summary"] = x.Summary, ["workCompleted"] = x.WorkCompleted, ["progress"] = x.Progress, ["hours"] = (double)x.HoursSpent, ["status"] = st.Label(x.Status) }).ToList(),
@@ -143,6 +174,8 @@ public static class ReportService
 
         var userName = (await db.Users.AsNoTracking().Select(u => new { u.Id, u.Name }).ToListAsync()).ToDictionary(u => u.Id, u => u.Name);
         string Emps(DayRow r) { var s = Join(r.Members.Select(m => userName.GetValueOrDefault(m))); return s != "" ? s : r.T.LegacyAssigneeName ?? "—"; }
+        // "Testing Pending (Zia Ur Rehman)": the queue is always shown with the tester's name
+        string Stat(DayRow r) => r.Tester is int tr && userName.TryGetValue(tr, out var tn) ? $"{st.Label(r.Status)} ({tn})" : st.Label(r.Status);
         string? Blk(DayRow r)
         {
             var s = Join(r.Updates.Select(u => u.Blockers), " | ");
@@ -153,11 +186,11 @@ public static class ReportService
             .OrderByDescending(r => r.CompletedToday).ThenByDescending(r => r.Minutes).ThenBy(r => r.T.Code, StringComparer.Create(System.Globalization.CultureInfo.InvariantCulture, false))
             .Select(r =>
             {
-                var tp = Join(r.Updates.Select(u => u.Summary), " | ");
+                var tp = Join(r.Updates.Select(u => u.Summary).Concat(r.Moves), " | ");
                 return new Obj
                 {
                     ["taskId"] = r.T.Id, ["code"] = r.T.Code, ["legacyTaskId"] = r.T.LegacyTaskId, ["title"] = r.T.Title, ["description"] = r.T.Description,
-                    ["employees"] = Emps(r), ["project"] = r.T.Project?.Name, ["status"] = st.Label(r.Status), ["statusCategory"] = r.Cat,
+                    ["employees"] = Emps(r), ["project"] = r.T.Project?.Name, ["status"] = Stat(r), ["statusCategory"] = r.Cat,
                     ["plannedEndDate"] = D.Ymd(r.T.PlannedEndDate), ["revisedEndDate"] = D.Ymd(r.T.RevisedEndDate), ["actualCompletionDate"] = r.CompletedToday ? dayS : null,
                     ["todayProgress"] = tp != "" ? tp : r.CompletedToday ? "Completed" : r.AssignedToday ? "Newly assigned" : "",
                     ["progress"] = r.Progress, ["hoursToday"] = Num.R2(r.Minutes / 60.0), ["delayDays"] = r.DelayDays, ["overdue"] = r.Overdue,
@@ -176,6 +209,7 @@ public static class ReportService
             ["completedToday"] = live.Count(r => r.CompletedToday),
             ["inProgress"] = live.Count(r => r.Cat == "ACTIVE"),
             ["underReview"] = live.Count(r => r.Cat == "REVIEW"),
+            ["testingPending"] = live.Count(r => r.Cat == "TESTING"),
             ["pending"] = pendingRows.Count(r => r.Status != "ON_HOLD"),
             ["onHold"] = live.Count(r => r.Status == "ON_HOLD"),
             ["overdue"] = live.Count(r => r.Overdue),
@@ -185,7 +219,7 @@ public static class ReportService
         };
         Obj Brief(DayRow r) => new()
         {
-            ["taskId"] = r.T.Id, ["code"] = r.T.Code, ["title"] = r.T.Title, ["employees"] = Emps(r), ["status"] = st.Label(r.Status),
+            ["taskId"] = r.T.Id, ["code"] = r.T.Code, ["title"] = r.T.Title, ["employees"] = Emps(r), ["status"] = Stat(r), ["tester"] = r.Tester is int tr ? userName.GetValueOrDefault(tr) : null,
             ["plannedEndDate"] = D.Ymd(r.T.PlannedEndDate), ["deadline"] = D.Ymd(TaskLogic.DeadlineOf(r.T)), ["delayDays"] = r.DelayDays, ["progress"] = r.Progress,
         };
         return new Obj
@@ -194,7 +228,9 @@ public static class ReportService
             ["summary"] = summary, ["employees"] = emp, ["tasks"] = taskRows,
             ["assignedToday"] = live.Where(r => r.AssignedToday).Select(Brief).ToList(),
             ["completedToday"] = live.Where(r => r.CompletedToday).Select(Brief).ToList(),
-            ["inProgress"] = live.Where(r => r.Cat is "ACTIVE" or "REVIEW").Select(Brief).ToList(),
+            ["inProgress"] = live.Where(r => r.Cat == "ACTIVE").Select(Brief).ToList(),
+            ["underReview"] = live.Where(r => r.Cat == "REVIEW").Select(Brief).ToList(),
+            ["testingPending"] = live.Where(r => r.Cat == "TESTING").Select(Brief).ToList(),
             ["pending"] = pendingRows.Select(r => { var o = Brief(r); var b = Blk(r); o["reason"] = string.IsNullOrEmpty(b) ? st.Label(r.Status) : b; return o; }).ToList(),
             ["delayed"] = live.Where(r => r.Overdue).Select(Brief).OrderByDescending(o => (int)o["delayDays"]!).ToList(),
             ["blockers"] = emp.SelectMany(e => ((List<Obj>)e["blockers"]!).Select(b => new Obj(b) { ["employee"] = e["name"] })).ToList(),
@@ -224,20 +260,23 @@ public static class ReportService
         L.Add($"Completed Today: {sum["completedToday"]}");
         L.Add($"In Progress: {sum["inProgress"]}");
         if (I(sum, "underReview") > 0) L.Add($"Under Review: {sum["underReview"]}");
+        if (I(sum, "testingPending") > 0) L.Add($"Testing Pending: {sum["testingPending"]}");
         L.Add($"Pending: {sum["pending"]}");
         if (I(sum, "onHold") > 0) L.Add($"On Hold: {sum["onHold"]}");
         L.Add($"Overdue: {sum["overdue"]}");
         L.Add($"Total Hours Spent: {FmtH(sum["totalHours"])}");
         L.Add("");
         L.Add(B("Employee-wise Updates"));
-        var list = ((List<Obj>)report["employees"]!).Where(e => includeZero || I(e, "totalAssigned") > 0 || Convert.ToDouble(e["hours"] ?? 0) > 0 || ((List<Obj>)e["workSummary"]!).Count > 0).ToList();
+        var list = ((List<Obj>)report["employees"]!).Where(e => includeZero || I(e, "totalAssigned") > 0 || I(e, "testingPending") > 0 || Convert.ToDouble(e["hours"] ?? 0) > 0 || ((List<Obj>)e["workSummary"]!).Count > 0).ToList();
         for (var i = 0; i < list.Count; i++)
         {
             var e = list[i];
             L.Add("");
             L.Add(B($"{i + 1}. {e["name"]}"));
             L.Add($"Completed: {e["completedToday"]}");
-            L.Add($"In Progress: {I(e, "inProgress") + I(e, "underReview")}");
+            L.Add($"In Progress: {e["inProgress"]}");
+            if (I(e, "underReview") > 0) L.Add($"Under Review: {e["underReview"]}");
+            if (I(e, "testingPending") > 0) L.Add($"Testing Pending: {e["testingPending"]}");
             L.Add($"Pending: {I(e, "pending") + I(e, "onHold")}");
             if (I(e, "overdue") > 0) L.Add($"Overdue: {e["overdue"]}");
             L.Add($"Hours Spent: {FmtH(e["hours"])}");
@@ -288,7 +327,7 @@ public static class ReportService
     sealed class PRow
     {
         public TaskItem T = null!; public string? StEnd, CEnd; public bool CompletedIn, AssignedIn, ActiveIn, OverdueEnd, CancelledIn;
-        public int Delay; public double Actual, Est; public List<int> Members = new(); public DateOnly? Comp;
+        public int Delay; public double Actual, Est; public List<int> Members = new(); public DateOnly? Comp; public int? Tester;
     }
     record Entry(int TaskId, int UserId, int Minutes, DateOnly EntryDate);
 
@@ -299,6 +338,7 @@ public static class ReportService
         var st = await Statuses.Get(db);
         var tasks = await Universe(db, filter);
         var statusAt = await StatusResolver(db, tasks, st);
+        var testerAt = await TesterResolver(db);
         var entries = await db.TimeEntries.AsNoTracking().Where(e => e.EntryDate >= from && e.EntryDate <= to && e.Approval == "APPROVED" && e.Task!.DeletedAt == null)
             .Select(e => new Entry(e.TaskId, e.UserId, e.Minutes, e.EntryDate)).ToListAsync();
         var totalByTask = await db.TimeEntries.Where(e => e.Approval == "APPROVED").GroupBy(e => e.TaskId).Select(g => new { g.Key, M = g.Sum(x => x.Minutes) }).ToDictionaryAsync(x => x.Key, x => x.M / 60.0);
@@ -321,7 +361,7 @@ public static class ReportService
             {
                 T = t, StEnd = stEnd, CEnd = cEnd, CompletedIn = completedIn, AssignedIn = assignedIn, ActiveIn = activeIn, OverdueEnd = overdueEnd, Delay = delay,
                 Actual = totalByTask.GetValueOrDefault(t.Id) + (double)(t.LegacyActualHours ?? 0), Est = (double)(t.EstimatedHours ?? 0),
-                Members = MembersAt(t, to), CancelledIn = cEnd == "CLOSED", Comp = comp,
+                Members = MembersAt(t, to), CancelledIn = cEnd == "CLOSED", Comp = comp, Tester = cEnd == "TESTING" ? testerAt(t, to) : null,
             };
         }).Where(r => r.StEnd != null).ToList();
 
@@ -340,7 +380,8 @@ public static class ReportService
             return new Obj
             {
                 ["assigned"] = subset.Count(r => r.AssignedIn), ["activeInPeriod"] = active.Count, ["completed"] = completed.Count,
-                ["pending"] = openEnd.Count(r => r.CEnd != "ACTIVE" && r.CEnd != "REVIEW"), ["inProgress"] = openEnd.Count(r => r.CEnd is "ACTIVE" or "REVIEW"),
+                ["pending"] = openEnd.Count(r => r.CEnd is not ("ACTIVE" or "REVIEW" or "TESTING")), ["inProgress"] = openEnd.Count(r => r.CEnd == "ACTIVE"),
+                ["underReview"] = openEnd.Count(r => r.CEnd == "REVIEW"), ["testingPending"] = openEnd.Count(r => r.CEnd == "TESTING"),
                 ["overdue"] = overdue, ["cancelled"] = subset.Count(r => r.CancelledIn && r.AssignedIn), ["delayedCompletions"] = completed.Count - onTime.Count,
                 ["onTimeRate"] = completed.Count > 0 ? Num.R2(onTime.Count * 100.0 / completed.Count) : null,
                 ["completionRate"] = active.Count > 0 ? Num.R2(completed.Count * 100.0 / active.Count) : null,
@@ -354,12 +395,13 @@ public static class ReportService
         }
 
         var relevant = rows.Where(r => r.ActiveIn || r.CompletedIn || r.AssignedIn).ToList();
-        var empList = users.Where(u => filter.UserId != null ? u.Id == filter.UserId : u.Role != Roles.SuperAdmin || relevant.Any(r => r.Members.Contains(u.Id)))
+        var empList = users.Where(u => filter.UserId != null ? u.Id == filter.UserId : u.Role != Roles.SuperAdmin || relevant.Any(r => r.Members.Contains(u.Id) || r.Tester == u.Id))
             .Select(u =>
             {
                 var subset = relevant.Where(r => r.Members.Contains(u.Id)).ToList();
                 var o = new Obj { ["userId"] = u.Id, ["name"] = u.Name, ["employeeId"] = u.EmployeeId, ["designation"] = u.Designation, ["department"] = u.Department, ["status"] = u.Status };
                 foreach (var kv in Metrics(subset, u.Id)) o[kv.Key] = kv.Value;
+                o["testingPending"] = relevant.Count(r => r.Tester == u.Id);   // counted under the tester, not the developer
                 o["hoursLogged"] = Num.R2(entries.Where(e => e.UserId == u.Id).Sum(e => e.Minutes) / 60.0);
                 return o;
             })
@@ -387,7 +429,8 @@ public static class ReportService
             return new Obj
             {
                 ["taskId"] = r.T.Id, ["code"] = r.T.Code, ["legacyTaskId"] = r.T.LegacyTaskId, ["title"] = r.T.Title, ["project"] = r.T.Project?.Name ?? "",
-                ["employees"] = emps != "" ? emps : r.T.LegacyAssigneeName ?? "", ["status"] = st.Label(r.StEnd), ["startDate"] = D.Ymd(r.T.StartDate),
+                ["employees"] = emps != "" ? emps : r.T.LegacyAssigneeName ?? "", ["status"] = r.Tester is int tr && userName.TryGetValue(tr, out var tn) ? $"{st.Label(r.StEnd)} ({tn})" : st.Label(r.StEnd),
+                ["tester"] = r.Tester is int tr2 ? userName.GetValueOrDefault(tr2) : null, ["startDate"] = D.Ymd(r.T.StartDate),
                 ["plannedEndDate"] = D.Ymd(r.T.PlannedEndDate), ["revisedEndDate"] = D.Ymd(r.T.RevisedEndDate), ["actualCompletionDate"] = D.Ymd(r.Comp),
                 ["estimatedHours"] = r.Est != 0 ? r.Est : null, ["actualHours"] = Num.R2(r.Actual) is double a && a != 0 ? a : null, ["delayDays"] = r.Delay,
                 ["remarks"] = r.T.Remarks ?? "", ["priority"] = r.T.Priority,
@@ -418,7 +461,7 @@ public static class ReportService
             var e = ((List<Obj>)p["employees"]!).FirstOrDefault(x => (int)x["userId"]! == userId);
             trend.Add(new Obj { ["month"] = m, ["completed"] = e?["completed"] ?? 0, ["onTimeRate"] = e?["onTimeRate"], ["hours"] = e?["hoursLogged"] ?? 0.0, ["completionRate"] = e?["completionRate"] });
         }
-        var myTasks = ((List<Obj>)period["tasks"]!).Where(x => ((string)x["employees"]!).Split(", ").Contains(user.Name)).ToList();
+        var myTasks = ((List<Obj>)period["tasks"]!).Where(x => ((string)x["employees"]!).Split(", ").Contains(user.Name) || (string?)x["tester"] == user.Name).ToList();
         return new Obj
         {
             ["user"] = new Obj
@@ -445,6 +488,7 @@ public static class ReportService
         var st = await Statuses.Get(db);
         var tasks = await Universe(db, filter);
         var statusAt = await StatusResolver(db, tasks, st);
+        var testerAt = await TesterResolver(db);
         var ups = await db.TaskUpdates.AsNoTracking().Where(u => u.Blockers != null || u.BlockerType != null).OrderByDescending(u => u.CreatedAt)
             .Select(u => new { u.TaskId, u.Blockers, u.BlockerType }).ToListAsync();
         var deadlineLogs = await db.AuditLogs.AsNoTracking().Where(l => l.EntityType == "TASK" && (l.Field == "revisedEndDate" || l.Field == "plannedEndDate") && l.Reason != null)
@@ -474,7 +518,7 @@ public static class ReportService
             outRows.Add(new Obj
             {
                 ["taskId"] = t.Id, ["code"] = t.Code, ["legacyTaskId"] = t.LegacyTaskId, ["title"] = t.Title, ["project"] = t.Project?.Name ?? "", ["kind"] = kind,
-                ["responsible"] = resp != "" ? resp : t.LegacyAssigneeName ?? "", ["status"] = st.Label(s), ["startDate"] = D.Ymd(t.StartDate),
+                ["responsible"] = resp != "" ? resp : t.LegacyAssigneeName ?? "", ["status"] = c == "TESTING" && testerAt(t, to) is int tr ? $"{st.Label(s)} ({un.GetValueOrDefault(tr)})" : st.Label(s), ["startDate"] = D.Ymd(t.StartDate),
                 ["plannedEndDate"] = D.Ymd(t.PlannedEndDate), ["revisedEndDate"] = D.Ymd(t.RevisedEndDate), ["actualCompletionDate"] = c == "DONE" ? D.Ymd(comp) : null,
                 ["delayDays"] = delay, ["reason"] = reason, ["externalDependencies"] = string.Join(" | ", ext.Where(x => !string.IsNullOrEmpty(x)).Distinct()),
             });

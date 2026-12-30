@@ -3,10 +3,45 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import toast from 'react-hot-toast';
 import { Paperclip, Clock } from 'lucide-react';
 import { api } from '../lib/api';
-import { Field, Modal, useLookups } from './ui';
+import { Field, Modal, useDirectory, useLookups } from './ui';
 import { useAuth } from '../context/AuthContext';
 import { todayIST, addDays, fmtHours } from '../lib/format';
 import type { Task } from '../lib/types';
+
+/** Reviewer sends a task under review to any active user for testing (or picks another tester while testing is pending). */
+export function ForwardTestingModal({ task, onClose }: { task: Task | null; onClose: () => void }) {
+  const qc = useQueryClient();
+  const { data: people } = useDirectory();
+  const [tester, setTester] = useState('');
+  const [note, setNote] = useState('');
+  const change = task?.statusCategory === 'TESTING';
+  useEffect(() => { setNote(''); setTester(!change && task?.testerId ? String(task.testerId) : ''); }, [task?.id, change]);
+  const m = useMutation({
+    mutationFn: () => api.post(`/tasks/${task!.id}/forward-testing`, { testerId: Number(tester), comment: note.trim() || undefined }),
+    onSuccess: () => {
+      toast.success(`Forwarded to ${people?.find((p) => String(p.id) === tester)?.name || 'the tester'} for testing`);
+      ['tasks', 'task', 'dashboard', 'history'].forEach((k) => qc.invalidateQueries({ queryKey: [k] }));
+      onClose();
+    },
+    onError: (e: any) => toast.error(e.message),
+  });
+  if (!task) return null;
+  return (
+    <Modal open onClose={onClose} size="sm" title={<>{change ? 'Change tester' : 'Forward to testing'} · <span className="font-mono text-brand-600">{task.code}</span></>} subtitle={task.title}
+      footer={<><button className="btn-secondary" onClick={onClose}>Cancel</button><button className="btn-primary" disabled={!tester || m.isPending} onClick={() => m.mutate()}>{m.isPending ? 'Forwarding…' : 'Forward to testing'}</button></>}>
+      <div className="space-y-3">
+        <Field label="Who will test it?" required>
+          <select className="input" value={tester} onChange={(e) => setTester(e.target.value)}>
+            <option value="">Select a user…</option>
+            {people?.filter((p) => !change || p.id !== task.testerId).map((p) => <option key={p.id} value={p.id}>{p.name}{p.designation ? ` – ${p.designation}` : ''}</option>)}
+          </select>
+        </Field>
+        <Field label="What should be tested? (optional)"><textarea className="input min-h-[80px]" value={note} onChange={(e) => setNote(e.target.value)} /></Field>
+        <p className="rounded-lg bg-violet-50 px-3 py-2 text-xs text-violet-800">The task leaves the Under Review queue and appears in Testing Pending under this user's name. It comes back to Under Review with the test result.</p>
+      </div>
+    </Modal>
+  );
+}
 
 /** Daily progress update — creates a new historical record every time. */
 export function UpdateProgressModal({ task, open, onClose }: { task: Task | null; open: boolean; onClose: () => void }) {
@@ -43,7 +78,7 @@ export function UpdateProgressModal({ task, open, onClose }: { task: Task | null
   });
   if (!task) return null;
   // employees: no closing statuses; "Completed" is offered and the server turns it into a review submission
-  const statuses = (lk?.statuses || []).filter((s) => s.active && (isManager || s.category !== 'CLOSED'))
+  const statuses = (lk?.statuses || []).filter((s) => s.active && (s.category !== 'TESTING' || s.key === task.status) && (isManager || s.category !== 'CLOSED'))
     .map((s) => (!isManager && s.category === 'DONE' ? { ...s, label: `${s.label} (send for approval)` } : s));
   return (
     <Modal open={open} onClose={onClose} size="lg" title={<>Update progress · <span className="font-mono text-brand-600">{task.code}</span></>} subtitle={task.title}

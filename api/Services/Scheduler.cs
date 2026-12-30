@@ -45,7 +45,7 @@ public sealed class Scheduler(IServiceScopeFactory scopes, ILogger<Scheduler> lo
     async Task RunOverdue(AppDb db)
     {
         var today = D.Today(); var s = await Cfg.Get(db); var st = await Statuses.Get(db);
-        var openKeys = st.KeysIn("OPEN", "ACTIVE", "WAITING", "REVIEW");
+        var openKeys = st.KeysIn("OPEN", "ACTIVE", "WAITING", "REVIEW", "TESTING");
         var tasks = await db.Tasks.Where(t => t.DeletedAt == null && !t.IsArchived && openKeys.Contains(t.Status) && (t.PlannedEndDate != null || t.RevisedEndDate != null)).ToListAsync();
         var admins = await AdminIds(db);
         int overdue = 0, soon = 0;
@@ -86,12 +86,14 @@ public sealed class Scheduler(IServiceScopeFactory scopes, ILogger<Scheduler> lo
     async Task RunDailySummaries(AppDb db)
     {
         var today = D.Today(); var st = await Statuses.Get(db);
-        var openKeys = st.KeysIn("OPEN", "ACTIVE", "WAITING");
+        var openKeys = st.KeysIn("OPEN", "ACTIVE", "WAITING"); var testKeys = st.KeysIn("TESTING");
         var users = await db.Users.Where(u => u.Status == "ACTIVE").Select(u => u.Id).ToListAsync();
         foreach (var uid in users)
         {
             var mine = await db.Tasks.Where(t => t.DeletedAt == null && !t.IsArchived && openKeys.Contains(t.Status) && t.Assignments.Any(a => a.UserId == uid && a.Active))
                 .Select(t => new { t.RevisedEndDate, t.PlannedEndDate }).ToListAsync();
+            var toTest = await db.Tasks.CountAsync(t => t.DeletedAt == null && !t.IsArchived && t.TesterId == uid && testKeys.Contains(t.Status));
+            if (toTest > 0) await Notify.Send(db, uid, "DAILY_SUMMARY", $"{toTest} task(s) waiting for your testing", null, "/my-tasks?tab=testing");
             if (mine.Count == 0) continue;
             var overdue = mine.Count(t => (t.RevisedEndDate ?? t.PlannedEndDate) is { } d && d < today);
             var dueToday = mine.Count(t => (t.RevisedEndDate ?? t.PlannedEndDate) == today);

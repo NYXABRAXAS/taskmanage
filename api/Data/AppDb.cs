@@ -83,6 +83,8 @@ public class AppDb(DbContextOptions<AppDb> options) : DbContext(options)
             e.HasIndex(x => new { x.SourceSheet, x.LegacyTaskId }).IsUnique().HasFilter("[SourceSheet] IS NOT NULL AND [LegacyTaskId] IS NOT NULL");
             e.HasIndex(x => x.AssigneeId); e.HasIndex(x => x.Status); e.HasIndex(x => x.PlannedEndDate); e.HasIndex(x => x.ProjectId); e.HasIndex(x => x.DepartmentId);
             e.HasIndex(x => new { x.DeletedAt, x.IsArchived });
+            e.Property(x => x.TestResult).HasMaxLength(10); e.HasIndex(x => x.TesterId);
+            e.HasOne(x => x.Tester).WithMany().HasForeignKey(x => x.TesterId);
             e.HasOne(x => x.Assignee).WithMany().HasForeignKey(x => x.AssigneeId);
             e.HasOne(x => x.CreatedBy).WithMany().HasForeignKey(x => x.CreatedById);
             e.HasOne(x => x.RecurringTask).WithMany(r => r.Tasks).HasForeignKey(x => x.RecurringTaskId);

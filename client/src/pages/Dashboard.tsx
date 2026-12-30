@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Link, useNavigate } from 'react-router-dom';
 import {
-  ListChecks, CalendarPlus, CheckCircle2, Loader, Hourglass, AlertOctagon, PauseCircle, Eye, Percent, Gauge, Clock, ArrowRight,
+  ListChecks, CalendarPlus, CheckCircle2, Loader, Hourglass, AlertOctagon, PauseCircle, Eye, Percent, Gauge, FlaskConical, Clock, ArrowRight,
 } from 'lucide-react';
 import { api } from '../lib/api';
 import { useAuth } from '../context/AuthContext';
@@ -50,6 +50,7 @@ export default function Dashboard() {
             <Kpi label="Overdue" value={c.overdue} tone="red" icon={<AlertOctagon className="h-5 w-5" />} onClick={() => go({ view: 'overdue' })} />
             <Kpi label="On Hold" value={c.onHold} tone="slate" icon={<PauseCircle className="h-5 w-5" />} onClick={() => go({ view: 'onhold' })} />
             <Kpi label="Awaiting Review" value={c.awaitingReview} tone="cyan" icon={<Eye className="h-5 w-5" />} onClick={() => go({ view: 'review' })} />
+            <Kpi label="Testing Pending" value={c.testingPending} tone="violet" icon={<FlaskConical className="h-5 w-5" />} onClick={() => go({ view: 'testing' })} />
             <Kpi label="Completion %" value={fmtPct(c.completionPct)} tone="green" icon={<Percent className="h-5 w-5" />} hint="Completed ÷ (completed + open)" onClick={() => go({ view: 'completed', completedFrom: data.from, completedTo: data.to })} />
             <Kpi label="Avg. Productivity" value={fmtPct(c.onTimeRate)} tone="brand" icon={<Gauge className="h-5 w-5" />} onClick={() => nav('/analytics')}
               hint={<>On-time completion · effort var. {c.effortVariancePct == null ? '—' : `${c.effortVariancePct > 0 ? '+' : ''}${Math.round(c.effortVariancePct)}%`}</>} />
@@ -62,7 +63,7 @@ export default function Dashboard() {
                 onClick={(r) => go({ view: 'completed', completedFrom: r.date, completedTo: r.date })} />
             </Card>
             <Card title="Pending vs completed" subtitle="Click a segment to drill down">
-              <Donut data={data.charts.pendingVsCompleted.map((d: any, i: number) => ({ ...d, color: ['#10b981', '#6366f1', '#06b6d4', '#ef4444'][i] }))} onClick={(d) => go({ view: d.key === 'completed' ? 'completed' : d.key, ...(d.key === 'completed' ? { completedFrom: data.from, completedTo: data.to } : {}) })} />
+              <Donut data={data.charts.pendingVsCompleted.map((d: any, i: number) => ({ ...d, color: ['#10b981', '#6366f1', '#06b6d4', '#8b5cf6', '#ef4444'][i] }))} onClick={(d) => go({ view: d.key === 'completed' ? 'completed' : d.key, ...(d.key === 'completed' ? { completedFrom: data.from, completedTo: data.to } : {}) })} />
             </Card>
             <Card title="Monthly completion trend" subtitle="Last 6 months">
               <Trend data={data.charts.monthly} x="month" xFormatter={mShort} series={[{ key: 'assigned', name: 'Assigned', color: '#6366f1' }, { key: 'completed', name: 'Completed', color: '#10b981' }, { key: 'onTime', name: 'On time', color: '#06b6d4' }]} />

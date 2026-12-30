@@ -150,11 +150,11 @@ public static class Xl
             new("Project", "projectName", 18), new("Priority", "priority", 11, "center"), new("Status", "statusLabel", 18),
             new("Start Date", "startDate", 13, "date"), new("Planned End Date", "plannedEndDate", 13, "date"), new("Estimated Hours", "estimatedHours", 11, "hours"),
             new("Revised Date", "revisedEndDate", 13, "date"), new("Actual Closing Date", "actualCompletionDate", 13, "date"), new("Actual Hours Spent", "actualHours", 11, "hours"),
-            new("Delay (Days)", "delayDays", 9, "number"), new("Effort Variance %", "effortVariancePct", 11, "pct"), new("Completion %", "progress", 11, "pct"), new("Remarks", "remarksText", 48),
+            new("Delay (Days)", "delayDays", 9, "number"), new("Effort Variance %", "effortVariancePct", 11, "pct"), new("Completion %", "progress", 11, "pct"), new("Remarks", "remarksText", 48), new("Tester", "testerName", 24), new("Test Result", "testResult", 12, "center"),   // at the end: formulas below use fixed columns
         };
         var rows = tasks.Select(t => new Obj(t)
         {
-            ["employee"] = EmployeeNames(t), ["projectName"] = (t["project"] as Obj)?["name"] ?? "",
+            ["employee"] = EmployeeNames(t), ["testerName"] = (t.GetValueOrDefault("tester") as Obj)?["name"] ?? "", ["projectName"] = (t["project"] as Obj)?["name"] ?? "",
             ["remarksText"] = (t.GetValueOrDefault("latestRemark") as string) ?? (t["remarks"] as string) ?? "",
         }).ToList();
         var ws = Table(wb, "Tasks", cols, rows, $"{s.CompanyName} – {title}", subtitle != "" ? subtitle : $"Generated {D.NowDisplay()}",
@@ -197,7 +197,7 @@ public static class Xl
         KeyValue(wb, "Management Summary", $"{s.CompanyName} – Daily Task Report", sub, new List<(string, object?, string?)>
         {
             ("Total Active Employees", m["totalActiveEmployees"], null), ("Employees who submitted updates", m["employeesReported"], null), ("Tasks Assigned Today", m["totalTasksAssigned"], null),
-            ("Tasks Completed Today", m["completedToday"], null), ("Tasks In Progress", m["inProgress"], null), ("Tasks Under Review", m["underReview"], null), ("Pending Tasks", m["pending"], null),
+            ("Tasks Completed Today", m["completedToday"], null), ("Tasks In Progress", m["inProgress"], null), ("Tasks Under Review", m["underReview"], null), ("Testing Pending", m["testingPending"], null), ("Pending Tasks", m["pending"], null),
             ("On Hold", m["onHold"], null), ("Overdue Tasks", m["overdue"], null), ("Total Working Hours", m["totalHours"], "0.00"),
             ("Overall Completion % (avg progress of active tasks)", Dbl(m["overallCompletionPct"]) / 100, "0%"),
         });
@@ -210,15 +210,17 @@ public static class Xl
         Table(wb, "Employee-wise", new List<XCol>
         {
             new("Employee Name", "name", 24), new("Designation", "designation", 18), new("Total Assigned", "totalAssigned", 10, "number"), new("Completed Today", "completedToday", 10, "number"),
-            new("In Progress", "inProgress", 10, "number"), new("Under Review", "underReview", 10, "number"), new("Pending", "pending", 10, "number"), new("On Hold", "onHold", 9, "number"),
+            new("In Progress", "inProgress", 10, "number"), new("Under Review", "underReview", 10, "number"), new("Testing Pending", "testingPending", 9, "number"), new("Pending", "pending", 10, "number"), new("On Hold", "onHold", 9, "number"),
             new("Overdue", "overdue", 9, "number"), new("Hours Spent", "hours", 9, "hours"), new("Daily Work Summary", "summaryText", 60), new("Blockers / Dependencies", "blockerText", 40), new("Next-Day Plan", "nextText", 40),
-        }, emps, "Employee-wise Report", sub, new() { ["totalAssigned"] = "sum", ["completedToday"] = "sum", ["inProgress"] = "sum", ["underReview"] = "sum", ["pending"] = "sum", ["onHold"] = "sum", ["overdue"] = "sum", ["hours"] = "sum" });
+        }, emps, "Employee-wise Report", sub, new() { ["totalAssigned"] = "sum", ["completedToday"] = "sum", ["inProgress"] = "sum", ["underReview"] = "sum", ["testingPending"] = "sum", ["pending"] = "sum", ["onHold"] = "sum", ["overdue"] = "sum", ["hours"] = "sum" });
         Table(wb, "Task-wise", new List<XCol>
         {
             new("Task ID", "code", 14), new("Employee Name", "employees", 24), new("Task Description", "title", 44), new("Status", "status", 16), new("Planned End Date", "plannedEndDate", 13, "date"),
             new("Revised Date", "revisedEndDate", 13, "date"), new("Actual Completion Date", "actualCompletionDate", 13, "date"), new("Today's Progress", "todayProgress", 50),
             new("Completion %", "progress", 10, "pct"), new("Hours Spent Today", "hoursToday", 10, "hours"), new("Delay (Days)", "delayDays", 9, "number"), new("Remarks", "remarks", 40),
         }, L(rep["tasks"]), "Task-wise Report", sub, new() { ["hoursToday"] = "sum", ["code"] = "count" });
+        Table(wb, "Testing Pending", new List<XCol> { new("Task ID", "code", 14), new("Task", "title", 44), new("Tester", "tester", 24), new("Developer", "employees", 24), new("Deadline", "deadline", 13, "date") },
+            L(rep["testingPending"]), "Testing Pending", sub);
         Table(wb, "Pending & Blockers", new List<XCol> { new("Task ID", "code", 14), new("Task", "title", 44), new("Employee", "employees", 24), new("Status", "status", 18), new("Deadline", "deadline", 13, "date"), new("Reason / Blocker", "reason", 50) },
             L(rep["pending"]), "Pending Tasks & Reasons", sub);
         Table(wb, "Delayed", new List<XCol> { new("Task ID", "code", 14), new("Task", "title", 44), new("Employee", "employees", 24), new("Status", "status", 18), new("Deadline", "deadline", 13, "date"), new("Delay (Days)", "delayDays", 10, "number") },
@@ -230,7 +232,7 @@ public static class Xl
     static readonly List<XCol> EmpCols = new()
     {
         new("Employee", "name", 24), new("Department", "department", 16), new("Assigned", "assigned", 9, "number"), new("Active in Period", "activeInPeriod", 9, "number"),
-        new("Completed", "completed", 10, "number"), new("In Progress", "inProgress", 9, "number"), new("Pending", "pending", 9, "number"), new("Overdue", "overdue", 9, "number"),
+        new("Completed", "completed", 10, "number"), new("In Progress", "inProgress", 9, "number"), new("Under Review", "underReview", 9, "number"), new("Testing Pending", "testingPending", 9, "number"), new("Pending", "pending", 9, "number"), new("Overdue", "overdue", 9, "number"),
         new("Cancelled", "cancelled", 9, "number"), new("On-time Completion %", "onTimeRate", 11, "pct"), new("Task Completion Rate %", "completionRate", 11, "pct"),
         new("Schedule Adherence %", "scheduleAdherence", 11, "pct"), new("Avg Completion (days)", "avgCompletionDays", 11, "hours"), new("Est. Hours (completed)", "estimatedHours", 11, "hours"),
         new("Actual Hours (completed)", "actualHours", 11, "hours"), new("Effort Variance %", "effortVariancePct", 11, "pct"), new("Hours Logged in Period", "hoursLogged", 11, "hours"),
@@ -249,13 +251,13 @@ public static class Xl
         var m = (Obj)rep["summary"]!;
         KeyValue(wb, "Summary", $"{s.CompanyName} – {title}", sub, new List<(string, object?, string?)>
         {
-            ("Tasks assigned in period", m["assigned"], null), ("Tasks active in period", m["activeInPeriod"], null), ("Completed", m["completed"], null), ("In progress (end of period)", m["inProgress"], null),
+            ("Tasks assigned in period", m["assigned"], null), ("Tasks active in period", m["activeInPeriod"], null), ("Completed", m["completed"], null), ("In progress (end of period)", m["inProgress"], null), ("Under review (end of period)", m["underReview"], null), ("Testing pending (end of period)", m["testingPending"], null),
             ("Pending (end of period)", m["pending"], null), ("Overdue (end of period)", m["overdue"], null), ("Completed late", m["delayedCompletions"], null),
             ("On-time completion rate", Pct(m["onTimeRate"]), "0.0%"), ("Task completion rate", Pct(m["completionRate"]), "0.0%"), ("Schedule adherence", Pct(m["scheduleAdherence"]), "0.0%"),
             ("Effort variance (completed tasks)", Pct(m["effortVariancePct"]), "0.0%"), ("Estimated hours (completed tasks)", m["estimatedHours"], "0.00"),
             ("Actual hours (completed tasks)", m["actualHours"], "0.00"), ("Hours logged in period", m["hoursLogged"], "0.00"), ("Average completion time (days)", m["avgCompletionDays"] ?? "n/a", "0.0"),
         });
-        Table(wb, "Employee Performance", EmpCols, L(rep["employees"]), "Employee Performance", sub, new() { ["assigned"] = "sum", ["activeInPeriod"] = "sum", ["completed"] = "sum", ["inProgress"] = "sum", ["pending"] = "sum", ["overdue"] = "sum", ["cancelled"] = "sum", ["estimatedHours"] = "sum", ["actualHours"] = "sum", ["hoursLogged"] = "sum", ["onTimeRate"] = "avg" });
+        Table(wb, "Employee Performance", EmpCols, L(rep["employees"]), "Employee Performance", sub, new() { ["assigned"] = "sum", ["activeInPeriod"] = "sum", ["completed"] = "sum", ["inProgress"] = "sum", ["underReview"] = "sum", ["testingPending"] = "sum", ["pending"] = "sum", ["overdue"] = "sum", ["cancelled"] = "sum", ["estimatedHours"] = "sum", ["actualHours"] = "sum", ["hoursLogged"] = "sum", ["onTimeRate"] = "avg" });
         Table(wb, "Projects", new List<XCol> { new("Project", "name", 26) }.Concat(EmpCols.Skip(2)).ToList(), L(rep["projects"]), "Project-wise Performance", sub);
         Table(wb, "Daily Trend", new List<XCol> { new("Date", "date", 14, "date"), new("Assigned", "assigned", 16, "number"), new("Completed", "completed", 16, "number"), new("Hours Logged", "hours", 16, "hours") }, L(rep["trend"]), "Daily Trend", sub, new() { ["assigned"] = "sum", ["completed"] = "sum", ["hours"] = "sum" });
         Table(wb, "Tasks", PeriodTaskCols, L(rep["tasks"]), "Task Register", sub, new() { ["estimatedHours"] = "sum", ["actualHours"] = "sum", ["code"] = "count" });
@@ -284,7 +286,7 @@ public static class Xl
         KeyValue(wb, "Performance", $"{s.CompanyName} – Employee Performance", sub, new List<(string, object?, string?)>
         {
             ("Employee", u["name"], null), ("Employee ID", u["employeeId"], null), ("Department", u["department"] ?? "", null), ("Designation", u["designation"] ?? "", null),
-            ("Total tasks assigned", Z("assigned"), null), ("Active in period", Z("activeInPeriod"), null), ("Total completed", Z("completed"), null), ("Total pending", Z("pending"), null),
+            ("Total tasks assigned", Z("assigned"), null), ("Active in period", Z("activeInPeriod"), null), ("Total completed", Z("completed"), null), ("Under review", Z("underReview"), null), ("Testing pending (to be tested by this employee)", Z("testingPending"), null), ("Total pending", Z("pending"), null),
             ("Total overdue", Z("overdue"), null), ("Total cancelled", Z("cancelled"), null), ("On-time completion rate", Pct(m.GetValueOrDefault("onTimeRate")), "0.0%"),
             ("Task completion rate", Pct(m.GetValueOrDefault("completionRate")), "0.0%"), ("Schedule adherence", Pct(m.GetValueOrDefault("scheduleAdherence")), "0.0%"),
             ("Average completion time (days)", m.GetValueOrDefault("avgCompletionDays") ?? "n/a", null), ("Estimated hours (completed)", Z("estimatedHours"), "0.00"),

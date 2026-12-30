@@ -55,7 +55,7 @@ public class StatusDef
     public int Id { get; set; }
     public string Key { get; set; } = "";
     public string Label { get; set; } = "";
-    public string Category { get; set; } = "OPEN";              // OPEN | ACTIVE | WAITING | REVIEW | DONE | CLOSED
+    public string Category { get; set; } = "OPEN";              // OPEN | ACTIVE | WAITING | REVIEW | TESTING | DONE | CLOSED
     public string Color { get; set; } = "#64748b";
     public int SortOrder { get; set; }
     public bool IsSystem { get; set; }
@@ -103,6 +103,11 @@ public class TaskItem
     public List<string> Tags { get; set; } = new();
     public DateTime? AcceptedAt { get; set; }
     public DateTime? SubmittedAt { get; set; }
+    /// <summary>User the reviewer forwarded the task to for testing (kept after the result, so the tester can still open the task).</summary>
+    public int? TesterId { get; set; }
+    public User? Tester { get; set; }
+    public DateTime? SentToTestingAt { get; set; }
+    public string? TestResult { get; set; }                     // PASSED | FAILED (null = not tested since the last submission)
     public DateTime LastActivityAt { get; set; } = DateTime.UtcNow;
     public bool IsArchived { get; set; }
     public DateTime? DeletedAt { get; set; }
@@ -244,7 +249,7 @@ public class TaskApproval
     public TaskItem? Task { get; set; }
     public int UserId { get; set; }
     public User? User { get; set; }
-    public string Action { get; set; } = "";                  // ACCEPTED | STARTED | SUBMITTED | APPROVED | CHANGES_REQUESTED | REOPENED
+    public string Action { get; set; } = "";                  // ACCEPTED | STARTED | SUBMITTED | FORWARDED_TESTING | TEST_PASSED | TEST_FAILED | TESTING_RECALLED | APPROVED | APPROVED_DIRECT | CHANGES_REQUESTED | REOPENED
     public string? Comment { get; set; }
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
 }
